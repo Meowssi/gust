@@ -385,6 +385,7 @@
                                 <Button x:Name="OpenTempLog" Style="{StaticResource Preset}" Content="Open temperature log" />
                             </WrapPanel>
                         </Border>
+                        <TextBlock x:Name="VersionText" Style="{StaticResource Note}" FontSize="12" Margin="4,14,0,0" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

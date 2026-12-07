@@ -171,6 +171,11 @@ internal sealed partial class DashboardWindow : Window
         BoardEmptyToggle.Click += (_, _) => { _showEmptyHeaders = !_showEmptyHeaders; _boardLayout = ""; Render(); };
         BoardGiveBack.Click += (_, _) => SendIfState(TrayCommands.GiveBackEmpty);
         OpenTempLog.Click += (_, _) => OpenTemperatureLog();
+#if GUST_AI
+        VersionText.Text = $"Gust AI {Gust.Core.BuildInfo.Version}";
+#else
+        VersionText.Text = $"Gust {Gust.Core.BuildInfo.Version}";
+#endif
         MinimiseButton.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseButton.Click += (_, _) => Close();
         // Keep the window buttons on screen: never bigger than the primary work area.
