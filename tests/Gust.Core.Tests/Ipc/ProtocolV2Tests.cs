@@ -44,6 +44,30 @@ public class ProtocolV2Tests
     }
 
     [Fact]
+    public void Protocol_Heartbeat_VersionIsAppendedAndOmittedWhenNull()
+    {
+        var without = new Heartbeat(2, 1500, 800, [], []);
+        Assert.DoesNotContain("\"version\"", MessageCodec.Encode(without));
+
+        var line = MessageCodec.Encode(without with { Version = "2.0.0-beta.5" });
+        Assert.EndsWith(",\"sources\":[],\"version\":\"2.0.0-beta.5\"}", line);
+        var read = Assert.IsType<Heartbeat>(MessageCodec.Decode(line, out var error));
+        Assert.Null(error);
+        Assert.Equal("2.0.0-beta.5", read.Version);
+    }
+
+    /// <summary>The update check reads a NEWER service's heartbeat, so one with more fields must still decode.</summary>
+    [Fact]
+    public void Protocol_Heartbeat_FromANewerServiceStillDecodes()
+    {
+        var line = """{"type":"heartbeat","v":99,"tempAgeMs":1,"controlAgeMs":2,"controllers":[],"version":"3.0.0","later":{"x":1}}""";
+        var read = Assert.IsType<Heartbeat>(MessageCodec.Decode(line, out var error));
+        Assert.Null(error);
+        Assert.Equal("3.0.0", read.Version);
+        Assert.Null(read.Sources);
+    }
+
+    [Fact]
     public void Protocol_Heartbeat_V1Line_DecodesWithNullSources()
     {
         var m = MessageCodec.Decode("""{"type":"heartbeat","v":1,"tempAgeMs":1500,"controlAgeMs":800,"controllers":[]}""", out var error);
