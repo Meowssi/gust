@@ -40,7 +40,7 @@ public static class UpdateRun
     private static readonly TimeSpan FirstHeartbeatAtStartUp = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(45); // past the service's own 30 s exit when it hangs
     private const int StartTries = 3;
-    private const int RollBackTries = 3; // then give up: repeating it would stop a running service every 5 minutes for good
+    private const int RollBackTries = 3; // then, with the service running, give up: repeating would stop it every 5 minutes for good
 
     public static UpdateResult Apply(IUpdateHost host, UpdateMarker marker)
     {
@@ -133,7 +133,7 @@ public static class UpdateRun
         Try(host.StartTray);
 
         var undone = exeBack && running;
-        var givingUp = !undone && done.Tries >= RollBackTries;
+        var givingUp = running && !exeBack && done.Tries >= RollBackTries; // never while the service is down
         if (!exeBack) why += "; the previous version could not be put back";
         if (!running) why += "; Gust could not be restarted";
         if (givingUp) why += "; Gust stopped trying to undo the update";

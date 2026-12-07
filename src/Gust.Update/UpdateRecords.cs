@@ -43,6 +43,9 @@ public sealed record UpdateResult(string Id, string State, string From, string T
     public const string Ok = "ok";
     public const string Failed = "failed";
 
+    /// <summary>An update refused before anything ran; <see cref="To"/> is empty, as the version was never accepted.</summary>
+    public static UpdateResult NotStarted(string from, string reason) => new(Guid.NewGuid().ToString("N"), Failed, from, "", reason);
+
     public void Save(string path) => UpdateJson.Save(path, this);
 
     /// <summary>Null when there is none or it cannot be read.</summary>

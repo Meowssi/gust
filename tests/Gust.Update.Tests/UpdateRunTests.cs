@@ -233,14 +233,25 @@ public class UpdateRunTests
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, true)]
-    public void The_third_rollback_is_the_last(int triesBefore, bool givesUp)
+    public void The_third_rollback_is_the_last_when_the_service_runs(int triesBefore, bool givesUp)
     {
-        _host.Starts = false;
+        _host.Throwing.Add("RestorePreviousExe"); // repeating it would stop that running service for good
 
         var result = UpdateRun.Finish(_host, Marker with { RollingBack = true, Tries = triesBefore });
 
         Assert.Equal(givesUp, _host.Calls.Contains("Cleanup"));
         Assert.Equal(givesUp, result.Reason!.Contains("stopped trying", StringComparison.Ordinal));
+    }
+
+    /// <summary>With the service down a repeat harms nothing and is the only thing still trying to start it.</summary>
+    [Fact]
+    public void A_rollback_never_gives_up_while_the_service_is_down()
+    {
+        _host.Starts = false;
+
+        UpdateRun.Finish(_host, Marker with { RollingBack = true, Tries = 20 });
+
+        Assert.DoesNotContain("Cleanup", _host.Calls);
     }
 
     [Fact]

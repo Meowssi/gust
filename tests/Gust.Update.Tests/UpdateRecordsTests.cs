@@ -47,4 +47,19 @@ public sealed class UpdateRecordsTests : IDisposable
         Assert.Null(UpdateMarker.Load(_path));
         Assert.Null(UpdateResult.Load(_path));
     }
+    /// <summary>An update refused before it began still leaves an answer for whoever was told it is under way.</summary>
+    [Fact]
+    public void A_refusal_before_anything_ran_is_a_failed_result_that_reads_back()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("gust-records-test-").FullName, "update-result.json");
+
+        UpdateResult.NotStarted("2.0.0-beta.4", "the download was refused").Save(path);
+
+        var read = UpdateResult.Load(path)!;
+        Assert.Equal(UpdateResult.Failed, read.State);
+        Assert.Equal("2.0.0-beta.4", read.From);
+        Assert.Equal("", read.To);
+        Assert.Equal("the download was refused", read.Reason);
+        Assert.NotEqual(read.Id, UpdateResult.NotStarted("2.0.0-beta.4", "again").Id);
+    }
 }

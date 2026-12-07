@@ -28,6 +28,9 @@ internal static class UpdateSupervisor
         if (staged.Refusal != Refusal.None)
         {
             log.Error($"The staged download was refused ({staged.Refusal}). Nothing was changed.");
+            // --apply-update may already have said "under way" (a slow PC), so the answer goes where the tray looks.
+            try { UpdateResult.NotStarted(installed.ToString(), $"the download was refused ({staged.Refusal})").Save(paths.Result); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Error($"Could not record the result: {ex.Message}"); }
             return (int)ApplyExit.Refused;
         }
         var marker = new UpdateMarker(Guid.NewGuid().ToString("N"), installed.ToString(), staged.Version!.ToString(),
