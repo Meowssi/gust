@@ -1,0 +1,10 @@
+bin/
+obj/
+publish/
+.vs/
+*.user
+.claude/worktrees/
+.superpowers/
+# Specs, plans and review notes are kept outside the repo.
+docs/superpowers/
+*.har

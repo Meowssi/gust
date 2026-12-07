@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "mode": "Manual",
+  "allManualSpeed": 100,
+  "controllerManualSpeeds": {},
+  "curve": [
+    {
+      "tempC": 50,
+      "speedPercent": 50
+    },
+    {
+      "tempC": 80,
+      "speedPercent": 100
+    }
+  ],
+  "lighting": {
+    "effect": "Rainbow",
+    "color": {
+      "r": 255,
+      "g": 255,
+      "b": 255
+    },
+    "brightnessPercent": 100,
+    "speed": 2
+  }
+}

@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>Gust</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <!--
+    Two builds from one codebase (AI case spec). Default: the standard Gust.exe, with no 3D view and no network code.
+    -p:GustAi=true: Gust-AI.exe, with the 3D view and the "build my case with AI" window.
+  -->
+  <PropertyGroup Condition="'$(GustAi)' == 'true'">
+    <AssemblyName>Gust-AI</AssemblyName>
+    <DefineConstants>$(DefineConstants);GUST_AI</DefineConstants>
+    <!-- Gust carries WebView2's small native loader itself and writes it out for the user who opens the 3D view. -->
+    <WebView2LoaderPreference>None</WebView2LoaderPreference>
+    <!-- ...so no loose loader file or API notes are put beside the exe: the install is one file. -->
+    <WebView2NeverCopyLoaderDllToOutputDirectory>true</WebView2NeverCopyLoaderDllToOutputDirectory>
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(GustAi)' == 'true'">
+    <ProjectReference Include="..\Gust.Ai\Gust.Ai.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" GeneratePathProperty="true" ExcludeAssets="native" />
+  </ItemGroup>
+
+  <!-- The 3D view's page, three.js and part models: all inside Gust-AI.exe, nothing fetched. -->
+  <ItemGroup Condition="'$(GustAi)' == 'true'">
+    <EmbeddedResource Include="Ai\Web\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="WebView2Loader.dll" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GustAi)' != 'true'">
+    <Compile Remove="Ai\**\*.cs;Tray\Ui\CaseView*.cs;Tray\Ui\DashboardWindow.CaseView.cs;Tray\Ui\WizardWindow.CaseView.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The WPF markup pass compiles a temporary project that drops this implicit using. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The probe's read-only "temps" uses the temperature source's own-hub constructor. -->
+    <InternalsVisibleTo Include="Gust.Probe" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gust.Core\Gust.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="System.Management" Version="10.0.15" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
+  </ItemGroup>
+
+</Project>

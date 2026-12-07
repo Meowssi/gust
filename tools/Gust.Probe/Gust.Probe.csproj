@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gust\Gust.csproj" />
+    <ProjectReference Include="..\..\src\Gust.Core\Gust.Core.csproj" />
+  </ItemGroup>
+
+</Project>

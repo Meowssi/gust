@@ -1,0 +1,13 @@
+{"caseName":"Lian Li O11 Vision","widthMm":305,"heightMm":482,"depthMm":462,"dualChamber":true,"rearChamberWidthMm":105,
+"glass":["left","front","top"],"psuShroud":false,"motherboard":"atx","cooler":"aio",
+"radiator":{"face":"side","lengthMm":360,"fanSizeMm":120},
+"gpu":{"lengthMm":304,"heightMm":137,"thicknessMm":40,"fans":3},"ramSticks":4,
+"mounts":[
+{"face":"bottom","sizeMm":120,"x":90,"y":18,"z":340},
+{"face":"bottom","sizeMm":120,"x":90,"y":18,"z":215},
+{"face":"bottom","sizeMm":120,"x":90,"y":18,"z":90},
+{"face":"side","sizeMm":120,"x":154,"y":110,"z":392},
+{"face":"side","sizeMm":120,"x":154,"y":232,"z":392},
+{"face":"side","sizeMm":120,"x":154,"y":354,"z":392},
+{"face":"rear","sizeMm":120,"x":90,"y":380,"z":18}
+]}
