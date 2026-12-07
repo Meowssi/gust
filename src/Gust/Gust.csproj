@@ -40,6 +40,11 @@
     <Compile Remove="Ai\**\*.cs;Tray\Ui\CaseView*.cs;Tray\Ui\DashboardWindow.CaseView.cs;Tray\Ui\WizardWindow.CaseView.cs" />
   </ItemGroup>
 
+  <!-- The window's font (Inter, OFL), inside the exe so nothing is installed on the PC. -->
+  <ItemGroup>
+    <Resource Include="Tray\Ui\Fonts\*.ttf" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The WPF markup pass compiles a temporary project that drops this implicit using. -->
     <Using Include="System.IO" />

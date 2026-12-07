@@ -45,6 +45,7 @@ internal sealed class AiCaseWindow : Window
         Resources.MergedDictionaries.Add(theme);
         SetResourceReference(BackgroundProperty, "Page");
         UseLayoutRounding = true;
+        FontFamily = Gust.Tray.Ui.Palette.Body;
 
         var p = new StackPanel { Margin = new Thickness(14, 4, 14, 6) };
         p.Children.Add(Words("Claude, an AI made by Anthropic, reads your parts list and describes your PC: case, cooler or radiator, graphics card and every fan position. Gust draws it in 3D.", bright: true));

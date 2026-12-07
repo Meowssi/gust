@@ -5,7 +5,8 @@
         x:ClassModifier="internal"
         Title="Gust" Width="1240" Height="920" MinWidth="1000" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal"
+        FontFamily="./Fonts/#Inter, Segoe UI">
     <Window.Resources>
         <ResourceDictionary Source="Theme.xaml" />
     </Window.Resources>
