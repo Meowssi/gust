@@ -627,8 +627,18 @@ internal sealed partial class DashboardWindow : Window
             return false;
         }
         ClearRefused();
+        // Anything that would undo a fan layout, the AI case model or own colours is asked about first, whatever was clicked.
+        if (LossWarning.For(s, commands) is { } warning && (!Ask(warning) || !_canSend)) return false;
         if (commands.Count > 0) _send(commands);
         return true;
+    }
+
+    /// <summary>A yes-or-no question over whichever Gust window is in front (this one, the setup or the AI window). No is the default.</summary>
+    private bool Ask(string question)
+    {
+        System.Windows.Input.Mouse.Capture(null); // a slider still holding the mouse would stay "dragging" behind the question
+        return MessageBox.Show(OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this, question, "Gust",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
 
     private void ClearRefused()

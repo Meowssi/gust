@@ -189,7 +189,7 @@ internal sealed class AiCaseWindow : Window
         use.Click += (_, _) =>
         {
             if (_send(s => TrayCommands.UseDesign(s, d))) Close();
-            else _status.Text = "Not saved: Gust is not connected to its service, or refused the model. Try again.";
+            else _status.Text = "Not saved; your case is as it was. If you did not choose No, Gust could not reach its service or refused the model.";
         };
         _result.Children.Add(use);
         Dispatcher.BeginInvoke(use.BringIntoView, DispatcherPriority.Loaded);

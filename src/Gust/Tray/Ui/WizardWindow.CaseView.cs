@@ -54,7 +54,8 @@ internal sealed partial class WizardWindow
             if (_updating || CasePicker.IsPutBack(e) || Chosen() is not { } it) return;
             if (it.Id == CaseTemplates.DesignCaseId) return; // the model already in use
             _pendingCase = (it.Id, it.Template);
-            _send(s => TrayCommands.Case(s, it.Id, it.Template, ""));
+            // Once the list has closed (Gust may ask first). A No redraws the step, with the case still in use.
+            Dispatcher.BeginInvoke(() => { if (!_send(s => TrayCommands.Case(s, it.Id, it.Template, ""))) ShowStep(Step); });
         };
         p.Children.Add(combo);
         if (now is null)
