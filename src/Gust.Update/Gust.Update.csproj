@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Updating from inside the app: version order, signed packages, health and rollback rules. The only network code of the
+    standard build (the tray's check and download, on click); the service never calls any of it.
+  -->
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Gust.Update.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gust.Core\Gust.Core.csproj" />
+  </ItemGroup>
+
+</Project>

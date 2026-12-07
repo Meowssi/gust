@@ -57,6 +57,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gust.Core\Gust.Core.csproj" />
+    <ProjectReference Include="..\Gust.Update\Gust.Update.csproj" />
   </ItemGroup>
 
   <ItemGroup>
