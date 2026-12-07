@@ -80,7 +80,7 @@ A background service starts at boot and runs the fans. The tray app is the windo
 - AIO coolant sensors that report over USB are not read.
 - Reading drive temperatures can keep a spinning hard drive awake.
 - In the 3D view, only the Lian Li O11 Vision layout was checked against the maker's figures.
-- No "which fan is this?" step yet.
+- No button that lights up a fan for you. In the 3D view, "Which fan is which?" explains how to find one by lighting it yourself (Thermaltake fans only).
 
 ## What Gust never does
 

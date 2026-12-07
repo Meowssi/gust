@@ -334,6 +334,7 @@ internal sealed partial class CaseView : Grid
             place.Click += (_, _) => _send(st => TrayCommands.PlaceAll(st));
             _side.Children.Add(place);
         }
+        AddFanHelp(s);
         AddNoRoomNote(s);
         var slotLabels = s.Case is { } c2 ? CaseSetupRules.SlotsOf(c2).ToDictionary(x => x.Id, x => x.Label, StringComparer.Ordinal) : [];
         foreach (var fan in _fans.OrderBy(f => f.Slot is null && !CaseFans.OnCard(f.Key) ? 0 : 1))
