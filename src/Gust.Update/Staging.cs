@@ -78,7 +78,7 @@ public static class Staging
 
         var manifestBytes = File.ReadAllBytes(manifestCopy);
         if (!ManifestSignature.Verify(manifestBytes, File.ReadAllBytes(signatureCopy), publicKeys)) return Refused(Refusal.NotSigned);
-        if (UpdateManifest.Parse(manifestBytes, out _) is not { } manifest) return Refused(Refusal.BadManifest);
+        if (UpdateManifest.Parse(manifestBytes, out _, flavor) is not { } manifest) return Refused(Refusal.BadManifest);
         if (manifest.Builds.FirstOrDefault(b => b.Flavor == flavor) is not { } build) return Refused(Refusal.WrongFlavor);
         if (manifest.Version.CompareTo(installed) <= 0) return Refused(Refusal.NotNewer);
         if (!AppVersion.Offers(installed, manifest.Version)) return Refused(Refusal.BetaOnFinal);

@@ -57,8 +57,28 @@ public class HealthJudgeTests
     [Fact]
     public void A_control_tick_older_than_5000_ms_fails()
     {
-        Assert.Null(_judge.Observe(S(1), 100, Beat(controlAgeMs: 5000)).Failure);
-        Assert.NotNull(_judge.Observe(S(2), 100, Beat(controlAgeMs: 5001)).Failure);
+        GoodSeconds(1, 20);
+        Assert.Null(_judge.Observe(S(21), 100, Beat(controlAgeMs: 5000)).Failure);
+        Assert.NotNull(_judge.Observe(S(22), 100, Beat(controlAgeMs: 5001)).Failure);
+    }
+
+    /// <summary>The first heartbeats' control age still counts the start itself, which a slow controller can stretch.</summary>
+    [Fact]
+    public void A_slow_start_is_not_held_against_the_first_10_s()
+    {
+        Assert.Null(_judge.Observe(S(1), 100, Beat(controlAgeMs: 9000)).Failure);
+        Assert.Null(_judge.Observe(S(2), 100, Beat()).Failure);
+        GoodSeconds(3, 10);
+        Assert.Null(_judge.Observe(S(11), 100, Beat(controlAgeMs: 6000)).Failure);
+    }
+
+    [Fact]
+    public void A_control_loop_that_never_ticks_still_fails()
+    {
+        var verdict = new HealthVerdict(false, null);
+        for (var s = 1; s <= 30 && !verdict.Done; s++) verdict = _judge.Observe(S(s), 100, Beat(controlAgeMs: s * 1000));
+        Assert.True(verdict.Done);
+        Assert.NotNull(verdict.Failure);
     }
 
     [Fact]

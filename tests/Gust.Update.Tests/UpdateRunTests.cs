@@ -10,6 +10,10 @@ public class UpdateRunTests
 
     private int At(string call) => _host.Calls.IndexOf(call);
 
+    /// <summary>The calls that change something: bookkeeping and questions left out.</summary>
+    private static IEnumerable<string> Steps(IEnumerable<string> calls) =>
+        calls.Where(c => c != "InstalledVersion" && !c.StartsWith("WriteMarker", StringComparison.Ordinal));
+
     [Fact]
     public void A_healthy_update_reports_ok_and_cleans_up()
     {
@@ -17,7 +21,8 @@ public class UpdateRunTests
 
         Assert.Equal(UpdateResult.Ok, result.State);
         Assert.Null(result.Reason);
-        Assert.Equal(["Report:running", "KeepPrevious", "WriteMarker", "RegisterFinisher", "RunInstall", "CheckHealth:2.0.0-beta.5:tray:30",
+        // The task is there before the marker: a marker is never left with nothing to clear it.
+        Assert.Equal(["Report:running", "KeepPrevious", "RegisterFinisher", "WriteMarker", "RunInstall", "CheckHealth:2.0.0-beta.5:tray:30",
             "Report:ok", "Cleanup"], _host.Calls);
     }
 
@@ -36,8 +41,8 @@ public class UpdateRunTests
         Assert.Equal(UpdateResult.Failed, result.State);
         Assert.NotNull(result.Reason);
         if (how == "unhealthy") Assert.Contains("the service restarted", result.Reason);
-        Assert.Equal(["CloseTrays", "WriteMarker:rollingBack", "RestorePreviousExe", "StopService:45", "RestoreSettings", "StartService", "StartTray",
-            "Report:failed", "Cleanup"], _host.Calls.SkipWhile(c => c != "CloseTrays"));
+        Assert.Equal(["CloseTrays", "RestorePreviousExe", "StopService:45", "RestoreSettings", "StartService", "StartTray",
+            "Report:failed", "Cleanup"], Steps(_host.Calls.SkipWhile(c => c != "CloseTrays")));
     }
 
     [Theory]
@@ -137,7 +142,8 @@ public class UpdateRunTests
         var result = UpdateRun.Finish(_host, Marker);
 
         Assert.Equal(UpdateResult.Ok, result.State);
-        Assert.Equal(["InstalledVersion", "CheckHealth:2.0.0-beta.5:no tray:120", "Report:ok", "Cleanup"], _host.Calls);
+        // The service is started first: an update cut off between the copy and the start left it stopped.
+        Assert.Equal(["InstalledVersion", "StartService", "CheckHealth:2.0.0-beta.5:no tray:120", "Report:ok", "Cleanup"], _host.Calls);
     }
 
     [Theory]
@@ -169,6 +175,85 @@ public class UpdateRunTests
         Assert.Contains("StartService", _host.Calls);
     }
 
+    [Fact]
+    public void An_old_exe_that_never_left_is_not_swapped_and_counts_as_back()
+    {
+        _host.InstallExit = 1;
+        _host.Installed = AppVersion.Parse("2.0.0-beta.4");
+        _host.Throwing.Add("RestorePreviousExe"); // a full disk could not make the copy; none is needed
+
+        var result = Apply();
+
+        Assert.DoesNotContain("RestorePreviousExe", _host.Calls);
+        Assert.DoesNotContain("could not be put back", result.Reason);
+        Assert.Contains("Cleanup", _host.Calls);
+    }
+
+    [Fact]
+    public void A_swap_that_fails_while_the_service_runs_is_tried_again_once_it_is_stopped()
+    {
+        _host.InstallExit = 1;
+        _host.SwapFailures = 1;
+
+        var result = Apply();
+
+        Assert.Equal(2, _host.Calls.Count(c => c == "RestorePreviousExe"));
+        Assert.True(_host.Calls.LastIndexOf("RestorePreviousExe") > At("StopService:45"));
+        Assert.True(_host.Calls.LastIndexOf("RestorePreviousExe") < At("StartService"));
+        Assert.DoesNotContain("could not be put back", result.Reason);
+        Assert.Contains("Cleanup", _host.Calls);
+    }
+
+    [Fact]
+    public void A_rollback_records_what_it_has_already_done()
+    {
+        _host.InstallExit = 1;
+        _host.Starts = false;
+
+        Apply();
+
+        var last = _host.Written[^1];
+        Assert.True(last.RollingBack);
+        Assert.True(last.ExeRestored);
+        Assert.True(last.SettingsRestored);
+        Assert.Equal(1, last.Tries);
+    }
+
+    [Fact]
+    public void A_repeated_rollback_never_puts_the_exe_or_the_settings_back_twice()
+    {
+        UpdateRun.Finish(_host, Marker with { RollingBack = true, ExeRestored = true, SettingsRestored = true, Tries = 1 });
+
+        Assert.DoesNotContain("RestorePreviousExe", _host.Calls);
+        Assert.DoesNotContain("RestoreSettings", _host.Calls); // the user may have changed settings since
+        Assert.Contains("StartService", _host.Calls);
+        Assert.Contains("Cleanup", _host.Calls);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void The_third_rollback_is_the_last(int triesBefore, bool givesUp)
+    {
+        _host.Starts = false;
+
+        var result = UpdateRun.Finish(_host, Marker with { RollingBack = true, Tries = triesBefore });
+
+        Assert.Equal(givesUp, _host.Calls.Contains("Cleanup"));
+        Assert.Equal(givesUp, result.Reason!.Contains("stopped trying", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_run_that_cannot_start_a_tray_does_not_end_one()
+    {
+        _host.CanStartTray = false;
+
+        UpdateRun.Finish(_host, Marker with { RollingBack = true });
+
+        Assert.DoesNotContain("CloseTrays", _host.Calls);
+        Assert.Contains("StartService", _host.Calls);
+    }
+
     private sealed class FakeHost : IUpdateHost
     {
         public List<string> Calls { get; } = [];
@@ -187,7 +272,14 @@ public class UpdateRunTests
         }
 
         public void KeepPrevious(UpdateMarker marker) => Call("KeepPrevious");
-        public void WriteMarker(UpdateMarker marker) => Call("WriteMarker", marker.RollingBack ? "rollingBack" : null);
+        public List<UpdateMarker> Written { get; } = [];
+        public int SwapFailures { get; set; }
+        public bool CanStartTray { get; set; } = true;
+        public void WriteMarker(UpdateMarker marker)
+        {
+            Call("WriteMarker", marker.RollingBack ? "rollingBack" : null);
+            Written.Add(marker);
+        }
         public void RegisterFinisher() => Call("RegisterFinisher");
         public int RunInstall() { Call("RunInstall"); return InstallExit; }
         public string? CheckHealth(AppVersion expected, bool tray, TimeSpan firstWithin)
@@ -196,7 +288,11 @@ public class UpdateRunTests
             return Health;
         }
         public void CloseTrays() => Call("CloseTrays");
-        public void RestorePreviousExe() => Call("RestorePreviousExe");
+        public void RestorePreviousExe()
+        {
+            Call("RestorePreviousExe");
+            if (SwapFailures-- > 0) throw new IOException("the file is held");
+        }
         public bool StopService(TimeSpan wait) { Call("StopService", $"{wait.TotalSeconds:0}"); return Stops; }
         public void KillService() => Call("KillService");
         public void RestoreSettings(UpdateMarker marker) => Call("RestoreSettings");

@@ -19,7 +19,11 @@ public enum ApplyExit
 /// <param name="SettingsExisted">There was a settings file to put back on a rollback.</param>
 /// <param name="WantTray">A tray should come back, and counts in the health check.</param>
 /// <param name="RollingBack">A rollback has started; whoever finishes must finish that.</param>
-public sealed record UpdateMarker(string Id, string From, string To, int SupervisorPid, bool SettingsExisted, bool WantTray, bool RollingBack = false)
+/// <param name="ExeRestored">The old exe is back: a repeated rollback leaves it alone.</param>
+/// <param name="SettingsRestored">The old settings are back: never copied over them again, the user may have changed them since.</param>
+/// <param name="Tries">How many rollbacks have started.</param>
+public sealed record UpdateMarker(string Id, string From, string To, int SupervisorPid, bool SettingsExisted, bool WantTray,
+    bool RollingBack = false, bool ExeRestored = false, bool SettingsRestored = false, int Tries = 0)
 {
     public void Save(string path) => UpdateJson.Save(path, this);
 

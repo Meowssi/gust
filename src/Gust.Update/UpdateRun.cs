@@ -12,6 +12,8 @@ public interface IUpdateHost
     int RunInstall();
     /// <summary>Null when the service (and the tray, when wanted) stayed healthy; otherwise why not.</summary>
     string? CheckHealth(AppVersion expected, bool tray, TimeSpan firstWithin);
+    /// <summary>False for the finisher, which runs where no one would see a tray it started.</summary>
+    bool CanStartTray { get; }
     void CloseTrays();
     void RestorePreviousExe();
     /// <summary>True when the service is stopped.</summary>
@@ -23,7 +25,7 @@ public interface IUpdateHost
     void StartTray();
     AppVersion? InstalledVersion();
     void Report(UpdateResult result);
-    /// <summary>Removes the marker and the finisher task.</summary>
+    /// <summary>Removes the marker, then the finisher task.</summary>
     void Cleanup();
 }
 
@@ -38,6 +40,7 @@ public static class UpdateRun
     private static readonly TimeSpan FirstHeartbeatAtStartUp = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(45); // past the service's own 30 s exit when it hangs
     private const int StartTries = 3;
+    private const int RollBackTries = 3; // then give up: repeating it would stop a running service every 5 minutes for good
 
     public static UpdateResult Apply(IUpdateHost host, UpdateMarker marker)
     {
@@ -47,8 +50,8 @@ public static class UpdateRun
         try
         {
             host.KeepPrevious(marker);
+            host.RegisterFinisher(); // before the marker: a task with no marker removes itself, a marker with no task stays
             host.WriteMarker(marker);
-            host.RegisterFinisher();
         }
         catch (Exception ex)
         {
@@ -89,6 +92,7 @@ public static class UpdateRun
         if (installed is null || installed != AppVersion.Parse(marker.To))
             return RollBack(host, marker, "the update did not finish");
 
+        Start(host); // cut off between the copy and the start, the service is stopped though nothing is wrong with it
         string? why = null;
         try { why = host.CheckHealth(To(marker), tray: false, FirstHeartbeatAtStartUp); }
         catch (Exception ex) { why = "the health check failed: " + ex.Message; }
@@ -98,23 +102,49 @@ public static class UpdateRun
     /// <summary>
     /// The old exe goes back FIRST, so that if Windows restarts a crashed service by itself it already starts the old one.
     /// Settings are back before a service that will not stop is killed, for the same reason. Each step runs even when an
-    /// earlier one fails.
+    /// earlier one fails, and what was done is recorded, so a repeat does only what is missing.
     /// </summary>
     private static UpdateResult RollBack(IUpdateHost host, UpdateMarker marker, string why)
     {
-        Try(host.CloseTrays);
-        Try(() => host.WriteMarker(marker with { RollingBack = true }));
-        var exeBack = Try(host.RestorePreviousExe);
+        // A run that cannot start a tray leaves the running one alone: it can still watch the service.
+        if (host.CanStartTray) Try(host.CloseTrays);
+
+        var done = marker with { RollingBack = true, Tries = marker.Tries + 1 };
+        void Record(UpdateMarker next)
+        {
+            done = next;
+            Try(() => host.WriteMarker(next));
+        }
+        Record(done);
+
+        // An exe that never left needs no putting back (and a full disk would fail the copy).
+        var exeBack = done.ExeRestored || IsInstalled(host, done.From) || Try(host.RestorePreviousExe);
+        if (exeBack) Record(done with { ExeRestored = true });
         var stopped = false;
         Try(() => stopped = host.StopService(StopWait));
-        Try(() => host.RestoreSettings(marker));
+        if (!done.SettingsRestored && Try(() => host.RestoreSettings(marker))) Record(done with { SettingsRestored = true });
         if (!stopped) Try(host.KillService);
+        if (!exeBack && Try(host.RestorePreviousExe)) // again, now that the service no longer holds the file
+        {
+            exeBack = true;
+            Record(done with { ExeRestored = true });
+        }
         var running = Start(host);
         Try(host.StartTray);
 
+        var undone = exeBack && running;
+        var givingUp = !undone && done.Tries >= RollBackTries;
         if (!exeBack) why += "; the previous version could not be put back";
         if (!running) why += "; Gust could not be restarted";
-        return End(host, Result(marker, UpdateResult.Failed, why), cleanUp: exeBack && running);
+        if (givingUp) why += "; Gust stopped trying to undo the update";
+        return End(host, Result(marker, UpdateResult.Failed, why), cleanUp: undone || givingUp);
+    }
+
+    private static bool IsInstalled(IUpdateHost host, string version)
+    {
+        AppVersion? installed = null;
+        Try(() => installed = host.InstalledVersion());
+        return installed is not null && installed == AppVersion.Parse(version);
     }
 
     private static bool Start(IUpdateHost host)

@@ -4,6 +4,7 @@ using System.Management;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Gust.Core;
+using Gust.Core.Time;
 using Gust.Update;
 
 namespace Gust.Install;
@@ -74,14 +75,13 @@ internal static class UpdateApply
         using var supervisor = Process.Start(new ProcessStartInfo(paths.Supervisor, "--supervise-update") { UseShellExecute = false, CreateNoWindow = true });
         if (supervisor is null) return ApplyExit.Failed;
         // Held until the supervisor has written its marker, so no second apply can empty the folder under it.
-        var deadline = Environment.TickCount64 + (long)HandOverWait.TotalMilliseconds;
-        while (Environment.TickCount64 < deadline)
-        {
-            if (File.Exists(paths.Marker)) return ApplyExit.HandedOver;
-            if (supervisor.WaitForExit(TimeSpan.FromMilliseconds(250))) break;
-        }
-        log.Error("The supervisor did not take over; see its lines above.");
-        return ApplyExit.Failed;
+        var clock = new SystemClock(); // does not count sleep
+        var deadline = clock.Now + HandOverWait;
+        while (clock.Now < deadline && !File.Exists(paths.Marker) && !supervisor.WaitForExit(TimeSpan.FromMilliseconds(250))) { }
+        var running = !supervisor.HasExited; // read first: one that ends right now has written its marker already
+        var outcome = HandOver.Judge(File.Exists(paths.Marker), running);
+        if (outcome != ApplyExit.HandedOver) log.Error("The supervisor did not take over; see its lines above.");
+        return outcome;
     }
 
     /// <summary>The version an exe reports about itself, or null.</summary>

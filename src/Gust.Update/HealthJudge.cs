@@ -17,6 +17,8 @@ public sealed class HealthJudge
     public static readonly TimeSpan Watch = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(5);
     private const long MaxControlAgeMs = 5000;
+    // The first heartbeats' control age still counts the start itself, which a controller slow to answer can stretch.
+    private static readonly TimeSpan Settling = TimeSpan.FromSeconds(10);
 
     private readonly string _expected;
     private readonly TimeSpan _started;
@@ -58,7 +60,7 @@ public sealed class HealthJudge
         else
         {
             if (fresh.Version != _expected) return Fail($"the running service reports version {fresh.Version ?? "none"}, not {_expected}");
-            if (fresh.ControlAgeMs > MaxControlAgeMs) return Fail($"fan control stood still for {fresh.ControlAgeMs / 1000.0:0.#} s");
+            if (fresh.ControlAgeMs > MaxControlAgeMs && now - _first > Settling) return Fail($"fan control stood still for {fresh.ControlAgeMs / 1000.0:0.#} s");
             _last = now;
         }
         return new HealthVerdict(now - _first >= Watch, null);

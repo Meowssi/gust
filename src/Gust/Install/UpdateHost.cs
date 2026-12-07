@@ -69,6 +69,16 @@ internal sealed class UpdateHost(InstallLog log, UpdateMarker marker, string? ne
         }
     }
 
+    // The finisher runs as SYSTEM in session 0: a tray started there would be seen by nobody.
+    public bool CanStartTray
+    {
+        get
+        {
+            using var self = Process.GetCurrentProcess();
+            return self.SessionId != 0;
+        }
+    }
+
     public void CloseTrays() => Step("close the trays", () =>
     {
         _service.CloseTrays();
@@ -94,9 +104,7 @@ internal sealed class UpdateHost(InstallLog log, UpdateMarker marker, string? ne
 
     public void StartTray()
     {
-        using var self = Process.GetCurrentProcess();
-        // The finisher runs as SYSTEM in session 0: a tray started there would be seen by nobody. It starts at log-on.
-        if (marker.WantTray && self.SessionId != 0) Step("start the tray", () => Installer.StartTray(log));
+        if (marker.WantTray && CanStartTray) Step("start the tray", () => Installer.StartTray(log));
     }
 
     public AppVersion? InstalledVersion() => AppVersion.Parse(FileVersionInfo.GetVersionInfo(Paths.InstalledExe).ProductVersion);
@@ -109,8 +117,8 @@ internal sealed class UpdateHost(InstallLog log, UpdateMarker marker, string? ne
 
     public void Cleanup() => Step("clear the unfinished update", () =>
     {
+        File.Delete(Paths.Marker); // before the task: a task with no marker removes itself
         UpdateTask.Delete(log);
-        File.Delete(Paths.Marker);
     });
 
     /// <summary>The service's process id from Windows; null when it has none.</summary>

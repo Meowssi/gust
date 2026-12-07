@@ -21,7 +21,9 @@ public sealed record UpdateManifest(AppVersion Version, string Notes, IReadOnlyL
         new { app = App, format = Format, version = Version.ToString(), notes = Notes, builds = Builds }, Options);
 
     /// <summary>The manifest, or null and why. Never throws. Call only on bytes whose signature has been checked.</summary>
-    public static UpdateManifest? Parse(byte[] utf8, out string? error)
+    /// <param name="onlyFlavor">Read this build alone. The others are for other installs: a later release may list builds,
+    /// sizes or names this one does not know, and must still be installable here.</param>
+    public static UpdateManifest? Parse(byte[] utf8, out string? error, string? onlyFlavor = null)
     {
         ArgumentNullException.ThrowIfNull(utf8);
         try
@@ -36,10 +38,13 @@ public sealed record UpdateManifest(AppVersion Version, string Notes, IReadOnlyL
             if (notes is null || notes.Length > UpdateLimits.NotesCharacters) return Fail("bad notes", out error);
 
             var builds = new List<ManifestBuild>();
+            var listed = 0;
             foreach (var element in root.GetProperty("builds").EnumerateArray())
             {
+                listed++;
                 var flavor = Text(element, "flavor");
-                if (flavor is not (Flavors.Standard or Flavors.Ai) || builds.Any(b => b.Flavor == flavor)) return Fail("bad build name", out error);
+                if (flavor is not (Flavors.Standard or Flavors.Ai) || (onlyFlavor is not null && flavor != onlyFlavor)) continue;
+                if (builds.Any(b => b.Flavor == flavor)) return Fail("bad build name", out error);
                 var file = Text(element, "file");
                 if (file != Flavors.ZipName(flavor, version)) return Fail("bad file name", out error);
                 if (!element.GetProperty("size").TryGetInt64(out var size) || size is < 1 or > UpdateLimits.BuildBytes) return Fail("bad size", out error);
@@ -47,7 +52,7 @@ public sealed record UpdateManifest(AppVersion Version, string Notes, IReadOnlyL
                 if (hash is not { Length: 64 } || !hash.All(char.IsAsciiHexDigit)) return Fail("bad hash", out error);
                 builds.Add(new ManifestBuild(flavor, file, size, hash));
             }
-            if (builds.Count == 0) return Fail("no builds", out error);
+            if (listed == 0) return Fail("no builds", out error);
 
             error = null;
             return new UpdateManifest(version, notes, builds);

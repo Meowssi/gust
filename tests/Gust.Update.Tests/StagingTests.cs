@@ -94,7 +94,6 @@ public sealed class StagingTests : IDisposable
     [InlineData("\"format\":1", "\"format\":\"1\"")]
     [InlineData("\"version\":\"2.0.0-beta.5\"", "\"version\":\"2.0.0-beta.5+abc\"")]
     [InlineData("\"file\":\"Gust-v2.0.0-beta.5.zip\"", "\"file\":\"..\\\\Gust-v2.0.0-beta.5.zip\"")]
-    [InlineData("\"flavor\":\"standard\"", "\"flavor\":\"other\"")]
     [InlineData("\"builds\":[", "\"builds\":[], \"was\":[")]
     [InlineData("\"sha256\":\"", "\"sha256\":\"zz")]
     public void A_manifest_that_breaks_a_rule_is_BadManifest(string old, string replacement)
@@ -120,6 +119,25 @@ public sealed class StagingTests : IDisposable
         _p.Write();
         Resign(t => t.Replace("\"format\":1", "\"format\":1,\"later\":true"));
         Assert.Equal(Refusal.None, _p.Prepare().Refusal);
+    }
+
+    /// <summary>A later release may list builds this one has never heard of, or let another build outgrow today's limit.</summary>
+    [Theory]
+    [InlineData("{\"flavor\":\"arm64\",\"file\":\"Gust-arm64.zip\",\"size\":1,\"sha256\":\"x\"}")]
+    [InlineData("{\"flavor\":\"ai\",\"file\":\"Gust-AI-v2.0.0-beta.5.zip\",\"size\":999999999999,\"sha256\":\"x\"}")]
+    public void Another_build_this_one_cannot_read_does_not_matter(string other)
+    {
+        _p.Write();
+        Resign(t => t.Replace("\"builds\":[", "\"builds\":[" + other + ","));
+        Assert.Equal(Refusal.None, _p.Prepare().Refusal);
+    }
+
+    [Fact]
+    public void A_release_with_only_builds_unknown_here_is_WrongFlavor()
+    {
+        _p.Write();
+        Resign(t => t.Replace("\"flavor\":\"standard\"", "\"flavor\":\"other\""));
+        Refused(Refusal.WrongFlavor, _p.Prepare());
     }
 
     [Fact]
