@@ -22,6 +22,8 @@ internal static class Program
         if (args is ["--tray-smoke", var smokeLogs]) return RunTray(new NoControllersDiscovery(), smokeLogs);
         if (args is ["--tray-snapshot", var snapshotDir]) return Gust.Tray.Ui.DashboardWindow.SaveSnapshots(snapshotDir);
 #endif
+        // The one argument that takes a value; the tray starts the installed exe with it (update design).
+        if (args is ["--apply-update", var folder]) return UpdateApply.Run(folder);
         if (args.Length > 1) return Usage();
         switch (args[0])
         {
@@ -36,6 +38,10 @@ internal static class Program
                 return Installer.Install();
             case "--uninstall":
                 return Installer.Uninstall();
+            case "--supervise-update":
+                return UpdateSupervisor.Supervise();
+            case "--finish-update":
+                return UpdateSupervisor.Finish();
             default:
                 return Usage();
         }

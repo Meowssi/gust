@@ -20,9 +20,13 @@ namespace Gust.Core.Ipc;
 /// a v1 service sends none, so a line without it decodes to null.
 /// </summary>
 /// <param name="Sources">Every fan source, one entry each; null from a v1 service.</param>
+/// <param name="Version">The service's release number (<see cref="BuildInfo.Number"/>), appended like Sources; null from an older
+/// service. An update's health check, run by the OLD exe, reads it from the NEW service, so its name never changes.</param>
 public sealed record Heartbeat(int V, long TempAgeMs, long ControlAgeMs, IReadOnlyList<HeartbeatController> Controllers,
                                [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-                               IReadOnlyList<HeartbeatSource>? Sources = null);
+                               IReadOnlyList<HeartbeatSource>? Sources = null,
+                               [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+                               string? Version = null);
 
 public sealed record HeartbeatController(string Key, long RtAgeMs, bool NotObeying, bool Gone);
 

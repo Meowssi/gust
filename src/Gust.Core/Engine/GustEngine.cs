@@ -1,4 +1,5 @@
 using System.Globalization;
+using Gust.Core;
 using Gust.Core.Control;
 using Gust.Core.Devices;
 using Gust.Core.Devices.Board;
@@ -224,7 +225,8 @@ public sealed class GustEngine : IWatchdogTarget
             {
                 var present = entries.Where(e => !e.Gone && ReferenceEquals(e.Source, s) && IsWatched(e)).ToList(); // a left-alone device is not counted
                 return new HeartbeatSource(s.Id, present.Count, !present.Any(e => IsStuck(e, now) || e.NotObeying));
-            }).ToList());
+            }).ToList(),
+            BuildInfo.Number);
     }
 
     /// <summary>
