@@ -49,7 +49,9 @@ internal static class Palette
     /// <summary>The embedded Inter, with Segoe UI for any character it lacks. Same family as Theme.xaml's.</summary>
     private static FontFamily Inter()
     {
-        _ = System.IO.Packaging.PackUriHelper.UriSchemePack; // registers pack: when no window has been made yet
+        // Gust makes no WPF Application object. Reading Current runs its one-time setup, without which a font asked
+        // for before the first window is not found and Segoe UI is silently used instead.
+        _ = System.Windows.Application.Current;
         return new FontFamily(new Uri("pack://application:,,,/Tray/Ui/"), "./Fonts/#Inter, Segoe UI");
     }
 

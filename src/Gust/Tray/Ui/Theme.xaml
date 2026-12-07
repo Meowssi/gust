@@ -73,6 +73,11 @@
     <FontFamily x:Key="Display">./Fonts/#Inter, Segoe UI</FontFamily>
     <FontFamily x:Key="Body">./Fonts/#Inter, Segoe UI</FontFamily>
 
+    <!-- Tooltips open outside the window, so they do not inherit its font. -->
+    <Style TargetType="ToolTip">
+        <Setter Property="FontFamily" Value="{StaticResource Body}" />
+    </Style>
+
     <Style x:Key="PanelBorder" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource PanelEdge}" />

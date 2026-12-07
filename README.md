@@ -109,7 +109,7 @@ dotnet publish src/Gust -c Release -p:GustAi=true -o publish/ai
 
 ## Credits and license
 
-Protocol facts were learned from [MoshiMoshi0/TTController](https://github.com/MoshiMoshi0/TTController) (MIT). Temperatures come from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0). Gust AI uses the [Anthropic C# SDK](https://github.com/anthropics/anthropic-sdk-csharp) (Apache-2.0), [three.js](https://github.com/mrdoob/three.js) (MIT) and Microsoft's WebView2. No code from GPL projects is used. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Protocol facts were learned from [MoshiMoshi0/TTController](https://github.com/MoshiMoshi0/TTController) (MIT). The window font is [Inter](https://github.com/rsms/inter) (SIL Open Font License). Temperatures come from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0). Gust AI uses the [Anthropic C# SDK](https://github.com/anthropics/anthropic-sdk-csharp) (Apache-2.0), [three.js](https://github.com/mrdoob/three.js) (MIT) and Microsoft's WebView2. No code from GPL projects is used. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Gust is not made by or affiliated with Thermaltake or any other hardware maker. Their names and products are their trademarks.
 
