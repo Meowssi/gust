@@ -77,6 +77,7 @@ internal sealed partial class WizardWindow : Window
         Resources.MergedDictionaries.Add(theme);
         SetResourceReference(BackgroundProperty, "Page");
         UseLayoutRounding = true;
+        FontFamily = Palette.Body;
 
         var root = new Grid { Margin = new Thickness(14, 6, 14, 4) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

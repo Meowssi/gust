@@ -43,8 +43,15 @@ internal static class Palette
         Ice = c.Accent; Warm = c.Warm; Hot = c.Hot; Good = c.Good; Track = c.Track;
     }
 
-    public static readonly FontFamily Display = new("Segoe UI");
-    public static readonly FontFamily Body = new("Segoe UI");
+    public static readonly FontFamily Display = Inter();
+    public static readonly FontFamily Body = Display;
+
+    /// <summary>The embedded Inter, with Segoe UI for any character it lacks. Same family as Theme.xaml's.</summary>
+    private static FontFamily Inter()
+    {
+        _ = System.IO.Packaging.PackUriHelper.UriSchemePack; // registers pack: when no window has been made yet
+        return new FontFamily(new Uri("pack://application:,,,/Tray/Ui/"), "./Fonts/#Inter, Segoe UI");
+    }
 
     public static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
 
