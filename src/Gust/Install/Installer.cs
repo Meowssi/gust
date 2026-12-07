@@ -72,10 +72,17 @@ internal static class Installer
             return 1;
         }
         using var updating = UpdateLock.TryTake();
-        if (!InstallGate.MayProceed(updating is not null, supervisorPid: null, ParentProcessId(log)))
+        var unfinished = UpdateMarker.Load(UpdateTrust.Paths.Marker);
+        if (!InstallGate.MayProceed(updating is not null, unfinished?.SupervisorPid, ParentProcessId(log)))
         {
             log.Error("An update of Gust is running; wait for it to finish, then install again. Nothing was changed.");
             return 1;
+        }
+        if (updating is not null && File.Exists(UpdateTrust.Paths.Marker))
+        {
+            log.Info("An earlier update never finished; this install replaces it");
+            UpdateTask.Delete(log);
+            File.Delete(UpdateTrust.Paths.Marker);
         }
         var service = new ServiceRegistration(log);
         if (ServiceRegistration.Exists())
@@ -454,7 +461,7 @@ internal static class Installer
     }
 
     /// <summary>Starts the tray without admin rights: explorer.exe hands the program to the user's own desktop session.</summary>
-    private static void StartTray(InstallLog log)
+    internal static void StartTray(InstallLog log)
     {
         var (code, _) = RunCommand(log, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
             [InstalledExe], ShortCommandTimeout);
@@ -480,6 +487,7 @@ internal static class Installer
             log.Info("The Gust service is not installed");
         }
 
+        UpdateTask.Delete(log);
         RemoveRunValue(log);
         ReenableThermaltakeTask(log);
         EndTrays(log, TimeSpan.Zero);
@@ -568,7 +576,7 @@ internal static class Installer
     // ---- Trays ----
 
     /// <summary>Waits up to <paramref name="wait"/> for every tray process to exit, then ends the rest.</summary>
-    private static void EndTrays(InstallLog log, TimeSpan wait)
+    internal static void EndTrays(InstallLog log, TimeSpan wait)
     {
         var parent = ParentProcessId(log);
         var deadline = Clock.Now + wait;
@@ -624,7 +632,7 @@ internal static class Installer
     }
 
     /// <summary>The process that launched this one (WMI). Null, logged, when it cannot be read.</summary>
-    private static int? ParentProcessId(InstallLog log)
+    internal static int? ParentProcessId(InstallLog log)
     {
         try
         {
@@ -663,7 +671,7 @@ internal static class Installer
 
     // ---- Elevation, logging, commands ----
 
-    private static bool IsElevated()
+    internal static bool IsElevated()
     {
         using var identity = WindowsIdentity.GetCurrent();
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
@@ -709,7 +717,7 @@ internal static class Installer
     /// followed), then runs <paramref name="body"/> with the install log. When the folder cannot be secured, an
     /// install stops (nothing changed yet); an uninstall carries on with console output only and writes nothing there.
     /// </summary>
-    private static int RunElevated(string arg, bool folderRequired, Func<InstallLog, int> body)
+    internal static int RunElevated(string arg, bool folderRequired, Func<InstallLog, int> body)
     {
         var log = new InstallLog();
         try
