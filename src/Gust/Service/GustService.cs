@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.ServiceProcess;
+using Gust.Core;
 using Gust.Core.Devices.Board;
 using Gust.Core.Devices.Thermaltake;
 using Gust.Core.Engine;
@@ -147,7 +148,7 @@ public sealed class GustService : ServiceBase
             store = SettingsStore.InMemory();
         }
         _log = log;
-        log.Info($"Service starting (process {Environment.ProcessId})");
+        log.Info($"Service starting (process {Environment.ProcessId}, version {BuildInfo.Version})");
 
         // The motherboard lists nothing until the sensor thread has opened the hub; the engine's 5 s
         // re-enumeration picks it up then. MotherboardSource calls the lambda inside the gate.

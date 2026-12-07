@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using Gust.Core;
 using Gust.Core.Control;
 using Gust.Core.Devices;
 using Gust.Core.Ipc;
@@ -110,7 +111,7 @@ internal sealed class TrayApp : ApplicationContext
         _clock = clock;
         _log = log;
         _log.PruneOlderThan(LogKeep);
-        _log.Info($"Tray started (process {Environment.ProcessId})");
+        _log.Info($"Tray started (process {Environment.ProcessId}, version {BuildInfo.Version})");
 
         _ = _ui.Handle; // the marshalling target, created on this (the UI) thread
 
