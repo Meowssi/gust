@@ -136,6 +136,9 @@ internal static class Installer
     {
         EndTrays(log, TrayExitWait);
         if (!service.StopAndWait(ServiceStopWait)) return RestartAfterFailure(log, service, "the service did not stop; nothing was replaced");
+#if GUST_FAULT_INSTALL
+        TestFault.Throw("the install fails after the service is stopped");
+#endif
         if (!CopyExe(log)) return RestartAfterFailure(log, service, "copying the new exe failed; the old one is kept");
         var notSaved = SaveControllersOnce(log, service);
         if (!service.ConfigureRecovery()) return RestartAfterFailure(log, service, "setting the service's restart-on-failure failed");
