@@ -73,6 +73,36 @@ public sealed class BoardControllerTests : IDisposable
         Assert.Equal(0, _chip.Count("SetSoftware"));
     }
 
+    private Task<SpeedWrite> Explained(int port) =>
+        ((IFanController)_c).SetSpeedExplainedAsync(port, 100, RequestPriority.Urgent, default);
+
+    [Fact]
+    public async Task Explained_Acked_NoReason() => Assert.Equal(new SpeedWrite(true), await Explained(1));
+
+    [Fact]
+    public async Task Explained_NoSuchHeader() => Assert.Equal(new SpeedWrite(false, "not sent: no such header"), await Explained(9));
+
+    [Fact]
+    public async Task Explained_HeaderWithoutControl()
+    {
+        _chip.Headers = [new BoardHeader(1, "Sensor only", 900, false, null, 0)];
+        Assert.Equal(new SpeedWrite(false, "not sent: the header has no speed control"), await Explained(1));
+    }
+
+    [Fact]
+    public async Task Explained_ChipThrows()
+    {
+        _chip.Throw = true;
+        Assert.Equal(new SpeedWrite(false, "chip error: fake chip failure"), await Explained(1));
+    }
+
+    [Fact]
+    public async Task Explained_ChipDoesNotAnswer()
+    {
+        _chip.Block = new ManualResetEventSlim(false);
+        Assert.Equal(new SpeedWrite(false, "no answer within 1000 ms"), await Explained(1));
+    }
+
     [Fact]
     public async Task Release_CallsSetDefault()
     {

@@ -42,6 +42,7 @@ public sealed class DeviceQueue : IDisposable
         public int ReplyTimeoutMs = DeviceQueue.ReplyTimeoutMs;
         public int? Port;
         public TaskCompletionSource<byte[]?>? Completion;
+        public Action<string>? WhyNot; // told why, just before Completion gets null
         public LinkedListNode<Work>? Node; // non-null while waiting in a list
         public CancellationTokenRegistration Registration;
     }
@@ -104,14 +105,21 @@ public sealed class DeviceQueue : IDisposable
     /// when sealed (non-Urgent), disposed, or cancelled before it started; null when a reopen fails it
     /// while waiting (non-Urgent). <paramref name="replyTimeoutMs"/> is the reply budget (default
     /// <see cref="ReplyTimeoutMs"/>); only the controller save asks for more.
+    /// <para><paramref name="whyNot"/> is told, for the log, why the result is null, before the task completes.
+    /// It may be called under the queue's lock, so it must only record the text.</para>
     /// </summary>
-    public Task<byte[]?> RequestAsync(byte[] report, RequestPriority priority, bool expectReply, CancellationToken ct, int replyTimeoutMs = ReplyTimeoutMs)
+    public Task<byte[]?> RequestAsync(byte[] report, RequestPriority priority, bool expectReply, CancellationToken ct,
+        int replyTimeoutMs = ReplyTimeoutMs, Action<string>? whyNot = null)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentOutOfRangeException.ThrowIfLessThan(replyTimeoutMs, 1);
         if (priority == RequestPriority.Lighting && expectReply)
             throw new ArgumentException("Lighting reports never wait for a reply.", nameof(expectReply));
-        if (ct.IsCancellationRequested) return Task.FromResult<byte[]?>(null);
+        if (ct.IsCancellationRequested)
+        {
+            whyNot?.Invoke(Cancelled);
+            return Task.FromResult<byte[]?>(null);
+        }
 
         var work = new Work
         {
@@ -120,10 +128,15 @@ public sealed class DeviceQueue : IDisposable
             ExpectReply = expectReply,
             ReplyTimeoutMs = replyTimeoutMs,
             Completion = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously),
+            WhyNot = whyNot,
         };
         lock (_gate)
         {
-            if (_disposed || (_sealed && priority != RequestPriority.Urgent)) return Task.FromResult<byte[]?>(null);
+            if (_disposed || (_sealed && priority != RequestPriority.Urgent))
+            {
+                whyNot?.Invoke(_disposed ? Closed : Sealed);
+                return Task.FromResult<byte[]?>(null);
+            }
             work.Node = _waiting[(int)priority].AddLast(work);
             if (ct.CanBeCanceled)
                 work.Registration = ct.Register(static s => { var (q, w) = ((DeviceQueue, Work))s!; q.CancelWaiting(w); }, (this, work));
@@ -205,8 +218,18 @@ public sealed class DeviceQueue : IDisposable
             if (work.Node is null) return; // already started or completed
             work.Node.List!.Remove(work.Node);
             work.Node = null;
-            work.Completion?.TrySetResult(null);
+            GiveUp(work, Cancelled);
         }
+    }
+
+    private const string Cancelled = "not sent: cancelled";
+    private const string Closed = "not sent: the controller was closed";
+    private const string Sealed = "not sent: the controller is sealed";
+
+    private static void GiveUp(Work work, string why)
+    {
+        work.WhyNot?.Invoke(why);
+        work.Completion?.TrySetResult(null);
     }
 
     /// <summary>Under _gate.</summary>
@@ -218,7 +241,7 @@ public sealed class DeviceQueue : IDisposable
             {
                 work.Node = null;
                 work.Registration.Unregister();
-                work.Completion?.TrySetResult(null);
+                GiveUp(work, "not sent: dropped from the queue");
             }
             _waiting[p].Clear();
         }
@@ -315,9 +338,9 @@ public sealed class DeviceQueue : IDisposable
             {
                 Execute(work!, report!);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                work!.Completion?.TrySetResult(null);
+                GiveUp(work!, $"error: {ex.Message}");
             }
         }
     }
@@ -340,22 +363,28 @@ public sealed class DeviceQueue : IDisposable
         // ...or while the handle was being opened: re-check just before the write.
         if (RefusedBySeal(work, last)) return;
 
+        long writeStarted = Stopwatch.GetTimestamp();
         bool wrote = transport is not null && TryWrite(transport, report);
+        string NotWritten() => transport is null
+            ? "not sent: the controller could not be opened"
+            : $"the write failed after {Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds:0} ms";
 
         if (!countsTowardHealth)
         {
             // Counts neither as failure nor success.
-            if (last) work.Completion?.TrySetResult(wrote ? report : null);
+            if (!last) return;
+            if (wrote) work.Completion?.TrySetResult(report);
+            else GiveUp(work, NotWritten());
             return;
         }
 
         if (!wrote)
         {
-            Fail(work);
+            Fail(work, NotWritten());
             return;
         }
 
-        switch (AwaitReply(transport!, report, work.ReplyTimeoutMs, out var reply))
+        switch (AwaitReply(transport!, report, work.ReplyTimeoutMs, out var reply, out int ignored))
         {
             case ReadResultKind.Data:
                 _consecutiveFailures = 0;
@@ -366,10 +395,18 @@ public sealed class DeviceQueue : IDisposable
             case ReadResultKind.Stuck:
                 _isStuck = true;
                 ReopenFromWorker();
-                work.Completion?.TrySetResult(null);
+                GiveUp(work, "the read hung; the handle was abandoned");
                 break;
-            default: // Timeout, Failed
-                Fail(work);
+            case ReadResultKind.Failed:
+                Fail(work, "reading the reply failed");
+                break;
+            default: // Timeout
+                Fail(work, $"no reply within {work.ReplyTimeoutMs} ms" + ignored switch
+                {
+                    0 => "",
+                    1 => ", 1 other reply ignored",
+                    _ => $", {ignored} other replies ignored",
+                });
                 break;
         }
     }
@@ -377,16 +414,16 @@ public sealed class DeviceQueue : IDisposable
     private bool RefusedBySeal(Work work, bool last)
     {
         if (work.Priority == RequestPriority.Urgent || !_sealed) return false;
-        if (last) work.Completion?.TrySetResult(null);
+        if (last) GiveUp(work, Sealed);
         return true;
     }
 
-    private void Fail(Work work)
+    private void Fail(Work work, string why)
     {
         int failures = _consecutiveFailures + 1;
         _consecutiveFailures = failures;
         if (failures >= FailuresBeforeReopen) ReopenFromWorker();
-        work.Completion?.TrySetResult(null);
+        GiveUp(work, why);
     }
 
     private void ReopenFromWorker()
@@ -463,9 +500,10 @@ public sealed class DeviceQueue : IDisposable
     /// Reads until a matching reply or the real-time budget runs out (ruled: the I/O wait is real time;
     /// IClock is only for LastGoodRoundTrip). Returns Data with the reply, or the kind that ended the attempt.
     /// </summary>
-    private ReadResultKind AwaitReply(IHidTransport transport, byte[] request, int timeoutMs, out byte[]? reply)
+    private ReadResultKind AwaitReply(IHidTransport transport, byte[] request, int timeoutMs, out byte[]? reply, out int ignored)
     {
         reply = null;
+        ignored = 0;
         var buffer = new byte[_inputReportLength];
         long start = Stopwatch.GetTimestamp();
         while (true)
@@ -486,6 +524,7 @@ public sealed class DeviceQueue : IDisposable
                 return ReadResultKind.Data;
             }
             // Not ours (a late reply for another port, a foreign ack): discard and keep reading.
+            ignored++;
         }
     }
 }

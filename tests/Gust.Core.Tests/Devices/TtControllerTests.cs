@@ -81,6 +81,87 @@ public class TtControllerTests
         Assert.Equal(TtProtocol.SetSpeed(1, 60, QuadOut), fake.Writes[0]);
     }
 
+    private static Task<SpeedWrite> Explained(IFanController c) =>
+        c.SetSpeedExplainedAsync(1, 100, RequestPriority.Urgent, CancellationToken.None);
+
+    [Fact]
+    public async Task SetSpeedExplained_Acked_NoReason()
+    {
+        var fake = new FakeHidTransport();
+        fake.ScriptWrite(FakeRead.Reply(Ack(TtProtocol.Fan)));
+        using var c = Open(Quad, fake, sendInit: false);
+
+        Assert.Equal(new SpeedWrite(true), await Explained(c));
+    }
+
+    [Fact]
+    public async Task SetSpeedExplained_NoReply()
+    {
+        var fake = new FakeHidTransport();
+        fake.ScriptWrite(); // no reply at all
+        using var c = Open(Quad, fake, sendInit: false);
+
+        Assert.Equal(new SpeedWrite(false, "no reply within 250 ms"), await Explained(c));
+    }
+
+    [Fact]
+    public async Task SetSpeedExplained_OnlyOtherReplies_CountsThem()
+    {
+        var fake = new FakeHidTransport();
+        fake.ScriptWrite(FakeRead.Reply(Ack(TtProtocol.Light)), FakeRead.Reply(Ack(TtProtocol.Light)));
+        using var c = Open(Quad, fake, sendInit: false);
+
+        Assert.Equal(new SpeedWrite(false, "no reply within 250 ms, 2 other replies ignored"), await Explained(c));
+    }
+
+    [Fact]
+    public async Task SetSpeedExplained_RefusedByController()
+    {
+        var fake = new FakeHidTransport();
+        fake.ScriptWrite(FakeRead.Reply(Pad(0x00, TtProtocol.Set, TtProtocol.Fan, 0xFE)));
+        using var c = Open(Quad, fake, sendInit: false);
+
+        Assert.Equal(new SpeedWrite(false, "the controller answered FE, not OK"), await Explained(c));
+    }
+
+    [Fact]
+    public async Task SetSpeedExplained_WriteFails()
+    {
+        var fake = new FakeHidTransport();
+        fake.ScriptWrite(ok: false);
+        using var c = Open(Quad, fake, sendInit: false);
+
+        var result = await Explained(c);
+
+        Assert.False(result.Acked);
+        Assert.Matches("^the write failed after \\d+ ms$", result.Why);
+    }
+
+    [Theory]
+    [InlineData(ReadResultKind.Failed, "reading the reply failed")]
+    [InlineData(ReadResultKind.Stuck, "the read hung; the handle was abandoned")]
+    public async Task SetSpeedExplained_ReadGoesWrong(ReadResultKind kind, string why)
+    {
+        var fake = new FakeHidTransport();
+        fake.ScriptWrite(kind == ReadResultKind.Stuck ? FakeRead.Stuck() : FakeRead.Failed());
+        using var c = Open(Quad, fake, sendInit: false);
+
+        Assert.Equal(new SpeedWrite(false, why), await Explained(c));
+    }
+
+    [Fact]
+    public async Task SetSpeedExplained_Sealed_FanWrite_NotSent()
+    {
+        var fake = new FakeHidTransport();
+        using var c = Open(Quad, fake, sendInit: false);
+        c.Seal();
+
+        var result = await ((IFanController)c).SetSpeedExplainedAsync(1, 60, RequestPriority.Fan, CancellationToken.None);
+
+        Assert.Equal(new SpeedWrite(false, "not sent: the controller is sealed"), result);
+        Assert.Empty(fake.Writes);
+    }
+
     [Fact]
     public void TrioLighting_SendsThreeChunks()
     {

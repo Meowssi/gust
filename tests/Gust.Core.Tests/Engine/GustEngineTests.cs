@@ -124,6 +124,8 @@ public sealed partial class GustEngineTests : IDisposable
         return Directory.Exists(dir) ? string.Concat(Directory.GetFiles(dir, "*.log").Order().Select(ReadShared)) : "";
     }
 
+    private const string TrioMissed = "; not acknowledged: trio-1 ports 1, 2, 3, 4, 5 (no reason given)";
+
     /// <summary>Lines that end with exactly this level and message.</summary>
     private int LogCount(string levelAndMessage) =>
         LogText().Split(Environment.NewLine).Count(l => l.EndsWith(" [Gust] " + levelAndMessage, StringComparison.Ordinal));
@@ -882,7 +884,7 @@ public sealed partial class GustEngineTests : IDisposable
     {
         _discovery.FailWrites("trio-1", true);
         var e = await Started(Manual(40));
-        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged"));
+        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged" + TrioMissed));
         var trio = C("trio-1");
         Assert.Empty(trio.Writes);
 
@@ -952,18 +954,67 @@ public sealed partial class GustEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Engine_FinalFailSafe_ShortWrite_NamesControllerPortAndReason()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(3);
+        C("trio-1").SetWhyNot("no reply within 250 ms");
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (no reply within 250 ms)"));
+    }
+
+    [Fact]
+    public async Task Engine_FinalFailSafe_MissesAreGroupedByControllerAndReason()
+    {
+        var e = await Started(Manual(40));
+        C("quad-1").FailPort(1);
+        C("quad-1").FailPort(4);
+        C("trio-1").SetThrowOnWrite(true);
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 8 of 15 writes acknowledged; not acknowledged: "
+            + "quad-1 ports 1, 4 (no reason given); trio-1 ports 1, 2, 3, 4, 5 (error: device write threw)"));
+    }
+
+    [Fact]
+    public async Task Engine_FinalFailSafe_WriteStillRunningAtTheLimit_SaysSo()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").HangPort(2);
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 2 (not finished within 2 s)"));
+    }
+
+    [Fact]
+    public async Task Engine_Latch_ShortWrite_NamesIt()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(5);
+        C("trio-1").SetWhyNot("the write failed after 250 ms");
+
+        await e.LatchAllAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Latch: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 5 (the write failed after 250 ms)"));
+    }
+
+    [Fact]
     public async Task Engine_FullSpeedWriteNotAcknowledged_WrittenAgainNextTick()
     {
         _discovery.FailWrites("trio-1", true);
         var e = await Started(Manual(40));
         for (var p = 1; p <= 5; p++) C("trio-1").SetReportedOverride(p, 100); // the read-back alone would not ask for a rewrite
-        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged"));
+        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged" + TrioMissed));
         await Tick(e); // t = 0: no temperatures, target still 100
         Assert.Equal(5, C("trio-1").Attempts.Count(w => w.Priority == RequestPriority.Fan && w.Percent == 100));
         Assert.DoesNotContain(C("quad-1").Attempts, w => w.Priority == RequestPriority.Fan); // acknowledged at start: not written again
 
         await e.OnResumeAsync().WaitAsync(Wait); // still not acknowledged
-        Assert.Equal(1, LogCount("INFO Resume: 10 of 15 writes at 100% acknowledged"));
+        Assert.Equal(1, LogCount("INFO Resume: 10 of 15 writes at 100% acknowledged" + TrioMissed));
         await Tick(e);
         Assert.Equal(10, C("trio-1").Attempts.Count(w => w.Priority == RequestPriority.Fan && w.Percent == 100));
         Assert.DoesNotContain(C("quad-1").Attempts, w => w.Priority == RequestPriority.Fan);
