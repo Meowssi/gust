@@ -74,6 +74,25 @@ public sealed class FakeController : IReleasableFanController
     /// <summary>While set, speed writes are not acknowledged (false), and do not reach the device.</summary>
     public void SetFailWrites(bool fail) { lock (_lock) _failWrites = fail; }
 
+    private readonly HashSet<int> _failPorts = [];
+    private string? _whyNot;
+    private int _hangPort;
+
+    /// <summary>Speed writes to <paramref name="port"/> are not acknowledged and do not reach the device.</summary>
+    public void FailPort(int port) { lock (_lock) _failPorts.Add(port); }
+
+    /// <summary>The reason <see cref="SetSpeedExplainedAsync"/> gives for a write that was not acknowledged.</summary>
+    public void SetWhyNot(string? why) { lock (_lock) _whyNot = why; }
+
+    /// <summary>Speed writes to <paramref name="port"/> never complete.</summary>
+    public void HangPort(int port) { lock (_lock) _hangPort = port; }
+
+    public async Task<SpeedWrite> SetSpeedExplainedAsync(int port, int percent, RequestPriority p, CancellationToken ct)
+    {
+        var acked = await SetSpeedAsync(port, percent, p, ct).ConfigureAwait(false);
+        lock (_lock) return new SpeedWrite(acked, acked ? null : _whyNot);
+    }
+
     /// <summary>While set, releases are refused (false) and do not reach the device.</summary>
     public void SetFailRelease(bool fail) { lock (_lock) _failRelease = fail; }
 
@@ -156,7 +175,8 @@ public sealed class FakeController : IReleasableFanController
             var w = new FakeWrite(port, percent, p, _clock.Now);
             _attempts.Add(w);
             if (_throwOnWrite) return Task.FromException<bool>(new IOException("device write threw"));
-            if ((_sealed && p != RequestPriority.Urgent) || _disposed || _failWrites) return Task.FromResult(false);
+            if (port == _hangPort) return new TaskCompletionSource<bool>().Task;
+            if ((_sealed && p != RequestPriority.Urgent) || _disposed || _failWrites || _failPorts.Contains(port)) return Task.FromResult(false);
             _writes.Add(w);
             _events.Add($"set {port} {percent}");
             _speed[port] = percent;

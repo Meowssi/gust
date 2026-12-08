@@ -169,6 +169,19 @@ public sealed partial class GustEngineTests
     }
 
     [Fact]
+    public async Task NewBoardDevice_FirstWriteMissed_NamesIt()
+    {
+        var mb = new FakeDiscovery(_clock);
+        var (e, _) = await NonUsb(Manual(40) with { HandedOver = [Mb1] }, mb, fans: 2);
+        mb.Add(FakeDiscovery.Quad("mb-chip", 0x2260));
+        mb.FailWrites("mb-chip", true);
+
+        for (var t = 1; t <= 5; t++) await Second(e); // t = 5: re-enumeration
+
+        Assert.Equal(1, LogCount("INFO Controller mb-chip found with fans Gust controls: 0 of 1 writes at 100% acknowledged; not acknowledged: mb-chip port 1 (no reason given)"));
+    }
+
+    [Fact]
     public async Task NewBoardDevice_AfterFinal_SealedAnd100()
     {
         var mb = new FakeDiscovery(_clock);
