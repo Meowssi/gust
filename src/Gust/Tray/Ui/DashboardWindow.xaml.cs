@@ -18,6 +18,7 @@ using Gust.Core.Telemetry;
 using Gust.Core.Time;
 using Gust.Core.Tray;
 using Gust.Install;
+using Gust.Update;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using Button = System.Windows.Controls.Button;
@@ -176,6 +177,7 @@ internal sealed partial class DashboardWindow : Window
 #else
         VersionText.Text = $"Gust {Gust.Core.BuildInfo.Version}";
 #endif
+        SetUpUpdates();
         MinimiseButton.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseButton.Click += (_, _) => Close();
         // Keep the window buttons on screen: never bigger than the primary work area.
@@ -1538,6 +1540,16 @@ internal sealed partial class DashboardWindow : Window
             {
                 window.ShowSection(section);
                 Snap($"{name}-{section.ToString().ToLowerInvariant()}");
+            }
+            if (name is "mac-light" or "glass-dark")
+            {
+                window.ShowSection(Section.Settings);
+                foreach (var (key, view) in UpdateSnapshotViews())
+                {
+                    window.ShowUpdate(view);
+                    Snap($"{name}-update-{key}");
+                }
+                window.ShowUpdate(PanelView.Idle);
             }
             // The whole of the two long pages, no scrolling; and the smallest the window goes.
             window.Height = 1700;

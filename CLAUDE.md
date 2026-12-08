@@ -10,6 +10,7 @@ Gust is a fan and lighting controller, built first for Thermaltake Riing Quad an
 - Plan: `gust-notes/plans/2026-12-04-gust-v1.md`
 - v2 piece 1 plan: `gust-notes/plans/2026-12-05-gust-v2-piece1-fan-list.md`
 - AI build spec: `gust-notes/specs/2026-12-07-gust-ai-case-design.md`
+- Update design: `gust-notes/specs/2026-12-07-gust-update-design.md`
 
 Read the spec before changing behaviour.
 
@@ -39,10 +40,11 @@ Read the spec before changing behaviour.
   - stop, crash, and the tray watchdog.
 - **After the final fail-safe, nothing may write a lower speed.** The device queues are sealed (`Seal()`), so only Urgent 100% writes still run.
 - **The controller save command (`32 53`) is sent only through `TtController.SaveAllAt100Async`** (spec §6), which refuses unless every port reads back 100%. Each controller is saved once, at install, and never again.
+- **Updates install only what the owner signed** (update design). Only the owner makes the signing keys and types their passphrase (`tools\new-signing-key.ps1`, `tools\make-release.ps1`). A deliberately broken build is never signed with a real key or published.
 - **Gust closes Thermaltake's app** (`TTRGBPlus`, `TTRGBPLUSGUI_V3`, `Thermaltake Tool`) and disables its scheduled task (spec §8). Uninstall re-enables that task.
 - **No GPL code** (spec §4): nothing copied from OpenRGB or linux_thermaltake_riing; protocol facts only. MoshiMoshi0/TTController (MIT) may be read.
-- **No features outside the spec** (spec §3): no voice, Alexa, music sync, Razer sync, telemetry or update checks.
-- **Cloud only in the AI build** (`-p:GustAi=true`), only with the user's own API key, only the pasted parts list, only on click (AI build spec). The standard build has no network code at all, and the service has none in either build. The key is never logged, never sent to the service and never written in plain text.
+- **No features outside the spec** (spec §3): no voice, Alexa, music sync, Razer sync, telemetry or automatic update checks.
+- **Cloud only in the AI build** (`-p:GustAi=true`), only with the user's own API key, only the pasted parts list, only on click (AI build spec). The standard build goes online only when the user clicks Check for updates or Update now. The service has no network code in either build. The key is never logged, never sent to the service and never written in plain text.
 - **Hardware safety in tests:**
   - Never write a fan speed below 40%.
   - Before any write, `Get-Process TTRGBPlus,TTRGBPLUSGUI_V3,'Thermaltake Tool' -ErrorAction SilentlyContinue` must return nothing.

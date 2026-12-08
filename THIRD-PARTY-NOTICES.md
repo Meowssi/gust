@@ -10,7 +10,8 @@ Gust's own code is under the MIT license (see `LICENSE`). A published `Gust.exe`
 | RAMSPDToolkit-NDD | 1.4.2 | MPL-2.0 | https://github.com/Blacktempel/RAMSPDToolkit |
 | HidSharp | 2.6.4 | Apache-2.0, Copyright 2010-2025 James F. Bellinger | https://software.seekye.com/hidsharp |
 | Mono.Posix.NETStandard | 1.0.0 | MIT, Microsoft | https://github.com/mono/mono |
-| System.Management, System.ServiceProcess.ServiceController | 10.0 | MIT, Microsoft | https://github.com/dotnet/runtime |
+| System.Management, System.ServiceProcess.ServiceController, System.IO.Ports | 10.0 | MIT, Microsoft | https://github.com/dotnet/runtime |
+| System.IO.FileSystem.AccessControl | 5.0.0 | MIT, Microsoft | https://github.com/dotnet/runtime |
 | Inter (the window font; four weights) | 4.1 | SIL Open Font License 1.1, text below | https://github.com/rsms/inter |
 
 A published `Gust-AI.exe` (the AI version) contains these as well:

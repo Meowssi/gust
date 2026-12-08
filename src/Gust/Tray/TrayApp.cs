@@ -8,6 +8,8 @@ using Gust.Core.Logging;
 using Gust.Core.Safety;
 using Gust.Core.Time;
 using Gust.Core.Tray;
+using Gust.Install;
+using Gust.Update;
 using Microsoft.Win32;
 
 namespace Gust.Tray;
@@ -26,6 +28,8 @@ internal sealed class TrayApp : ApplicationContext
     private static readonly TimeSpan GoodbyeWait = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LogKeep = TimeSpan.FromDays(7);
     private const int BalloonMs = 8000;
+    private const string UpdateSeen = "UpdateSeen"; // the id of the last update result announced
+    private static readonly TimeSpan UpdateLookFor = TimeSpan.FromMinutes(10);
 
     private static TrayApp? _current;
     private static FileLog? _fatalLog;
@@ -51,6 +55,10 @@ internal sealed class TrayApp : ApplicationContext
     private RescueStatus _rescue = RescueStatus.Idle;
     private IReadOnlyList<string> _shownAlarms = [];
     private bool _quitting;
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 5000 };
+    private TimeSpan _updateUntil;
+    private bool _awaitingUpdate;
+    private string? _updateBefore; // the result that was there before this tray started an update
 
     /// <summary>
     /// Runs the tray if no other tray runs for this user; otherwise asks that one to show its window and
@@ -160,6 +168,40 @@ internal sealed class TrayApp : ApplicationContext
         _current = this;
         _watchdog.Start();
         _pipe.Start();
+
+        _updateTimer.Tick += (_, _) => LookAtUpdate();
+        WatchUpdate(awaiting: false, before: null); // an update that has just run, or is still being checked
+    }
+
+    // ---- What became of an update ----
+
+    /// <param name="awaiting">This tray has just handed an update over.</param>
+    private void WatchUpdate(bool awaiting, string? before)
+    {
+        _awaitingUpdate = awaiting;
+        _updateBefore = before;
+        _updateUntil = _clock.Now + UpdateLookFor;
+        _updateTimer.Start();
+        LookAtUpdate();
+    }
+
+    private void LookAtUpdate()
+    {
+        if (_quitting) return;
+        var result = UpdateResult.Load(UpdateTrust.Paths.Result);
+        var seen = Ui.Themes.LoadPreference(UpdateSeen);
+        if (ResultNotice.KeepLooking(result, _awaitingUpdate ? _updateBefore : seen, _awaitingUpdate) && _clock.Now < _updateUntil) return;
+        _updateTimer.Stop();
+        var line = ResultNotice.For(result, seen, UpdateTrust.InstalledNow());
+        if (line is not null)
+        {
+            _log.Info($"Update result: {line}");
+            Balloon("Gust", line, ToolTipIcon.Info);
+            if (Ui.Themes.SavePreference(UpdateSeen, result!.Id) is { } error) _log.Error($"Could not save that the update was announced: {error}");
+        }
+        if (!_awaitingUpdate) return;
+        _awaitingUpdate = false;
+        Ui.DashboardWindow.UpdateIsOver(line is null ? PanelView.Idle : PanelView.Said(line));
     }
 
     // ---- Events, on the UI thread ----
@@ -276,6 +318,7 @@ internal sealed class TrayApp : ApplicationContext
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 GC.WaitForPendingFinalizers();
             };
+            form.UpdateHandedOver = before => WatchUpdate(awaiting: true, before);
             _form = form;
             if (_versionMismatch) _form.OnVersionMismatch();
             if (_state is not null) _form.OnState(_state, _pipe.CanSendCommands);
@@ -317,6 +360,7 @@ internal sealed class TrayApp : ApplicationContext
         _pipe.Dispose();
         _notify.Visible = false;
         _notify.Dispose();
+        _updateTimer.Dispose();
         _form?.CloseForGood();
         _menu.Dispose();
         _ui.Dispose();

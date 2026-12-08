@@ -12,7 +12,7 @@ Its one rule: **when anything goes wrong, every fan Gust controls goes to 100%.*
 
 Both come from the same code.
 
-- **Gust** (`Gust.exe`): local only. It has no network code at all.
+- **Gust** (`Gust.exe`): runs on your PC alone. It goes online only when you click **Check for updates** or **Update now**.
 - **Gust AI** (`Gust-AI.exe`): everything above, plus a 3D view of your case and **Build my case with AI**. You paste your parts list, and Claude describes your case so Gust can draw it. It uses your own Anthropic API key, and each build is charged to it. Only your list (web links removed) and Gust's fixed instructions are sent, only when you press the button. The key stays on your PC, encrypted for your Windows account.
 
 ## What it controls
@@ -43,7 +43,7 @@ Tested on one PC: Riing Quad (`264A:2260`, `264A:2261`) fully; motherboard and g
 
 You need Windows 10 or 11 (64-bit), the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64) and admin rights once.
 
-Get `Gust.exe` from the [Releases page](https://github.com/Meowssi/gust/releases). For now, build Gust AI [yourself](#build-it-yourself). Then, in PowerShell **as administrator**, in that folder:
+Get a zip from the [Releases page](https://github.com/Meowssi/gust/releases) and unzip it. From 2.1.0 every release has both builds: `Gust-v….zip` and `Gust-AI-v….zip` (for an older one, [build Gust AI yourself](#build-it-yourself)). Then, in PowerShell **as administrator**, in that folder:
 
 ```
 .\Gust.exe --install
@@ -55,7 +55,14 @@ Get `Gust.exe` from the [Releases page](https://github.com/Meowssi/gust/releases
 - It adds the PawnIO driver with `winget` if missing. CPU temperature and motherboard fans need it.
 - It closes Thermaltake's TT RGB PLUS and turns off its startup task, because both cannot drive the controllers at once.
 
-**Update:** run the same command with the new file.
+**Update:** from 2.1.0, press **Check for updates** at the bottom of the Settings page, then **Update now**.
+
+- Windows asks permission once. Gust closes for a few seconds and the fans run at full speed meanwhile.
+- Only releases signed by Gust's author are installed. A new version that does not come up properly is undone.
+- Checking asks GitHub for the list of releases and sends nothing about your PC. GitHub sees your IP address, as with any web page.
+- Nothing is checked unless you click. You need a Windows account that is itself an administrator.
+
+From an older version, run the install command above with the new file once.
 
 **Uninstall:**
 
@@ -85,7 +92,7 @@ A background service starts at boot and runs the fans. The tray app is the windo
 
 ## What Gust never does
 
-No telemetry, update checks or accounts. No voice, music sync, game integrations, LCD screens, per-LED designer or firmware updates.
+No telemetry, automatic update checks or accounts. No voice, music sync, game integrations, LCD screens, per-LED designer or firmware updates.
 
 ## Helping test
 

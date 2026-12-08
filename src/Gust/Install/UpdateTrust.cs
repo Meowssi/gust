@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Gust.Update;
 #if DEBUG
 using System.Text.Json;
@@ -28,6 +29,28 @@ internal static class UpdateTrust
             if (TestSetting("publicKey") is { } test) return [.. UpdateKeys.PublicKeys, test];
 #endif
             return UpdateKeys.PublicKeys;
+        }
+    }
+
+    /// <summary>Where the tray looks for releases: GitHub, or in a Debug build the test folder when one is set.</summary>
+    public static IUpdateSource Source()
+    {
+#if DEBUG
+        if (TestSetting("feed") is { } feed) return new FolderUpdateSource(feed);
+#endif
+        return HttpUpdateSource.Create();
+    }
+
+    /// <summary>The version of the installed file as it is now, or null.</summary>
+    public static string? InstalledNow()
+    {
+        try
+        {
+            return AppVersion.Parse(FileVersionInfo.GetVersionInfo(Installer.InstalledExe).ProductVersion)?.ToString();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
