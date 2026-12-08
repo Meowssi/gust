@@ -39,7 +39,7 @@ internal static class ReleaseCommand
             var built = Build(Clone, commit);
             var keys = UpdateKeys.PublicKeys;
             var inSource = ReleaseChecks.KeysIn(File.ReadAllText(Path.Combine(built.Source, "src", "Gust.Update", "UpdateKeys.cs")));
-            if (keys.Count < 2) throw new Refused("UpdateKeys.cs needs two public keys, the everyday one and the spare.");
+            if (ReleaseChecks.KeysProblem(keys) is { } few) throw new Refused(few);
             if (!inSource.SequenceEqual(keys)) throw new Refused("The keys in that commit are not the keys this tool was built with. Update your checkout and run it again.");
             var version = Check(built, last);
 
@@ -123,15 +123,11 @@ internal static class ReleaseCommand
 
     private static void ShowWhatIsNew(string here, string? lastTag, string commit)
     {
-        if (lastTag is null)
-        {
-            Console.WriteLine("There is no earlier release; this is all of master:");
-            Say.Run(here, "git", "--no-pager", "log", "--stat", commit);
-            return;
-        }
-        var from = Say.Read(here, "gh", "api", $"repos/{Repo}/commits/{lastTag}", "--jq", ".sha");
-        Console.WriteLine($"\nEverything on master since {lastTag} ({from[..7]}):\n");
-        Say.Run(here, "git", "--no-pager", "log", "--stat", $"{from}..{commit}");
+        var from = lastTag is null ? null : Say.Read(here, "gh", "api", $"repos/{Repo}/commits/{lastTag}", "--jq", ".sha");
+        Console.WriteLine(from is null
+            ? "There is no earlier release; this is all of master:"
+            : $"\nEverything on master since {lastTag} ({from[..7]}), then the same changes as one list:\n");
+        foreach (var command in ReleaseChecks.ReviewCommands(from, commit)) Say.Run(here, "git", command);
     }
 
     private sealed record Built(string Root, string Source, IReadOnlyList<(string Flavor, string ExePath)> Exes);

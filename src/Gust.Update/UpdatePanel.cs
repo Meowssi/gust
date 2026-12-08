@@ -91,6 +91,38 @@ public sealed record PanelView(string? Line, string? Notes = null, bool CanCheck
     public static PanelView Downloading(int percent) => new($"Downloading... {percent}%", Cancel: true);
 }
 
+/// <summary>
+/// The one update this tray may be applying, and the window showing it. A window opened meanwhile is the one told how it
+/// ended; the one that started it may be closed by then. UI thread only.
+/// </summary>
+public sealed class ApplyingState
+{
+    private Action<PanelView>? _window;
+
+    public bool Applying { get; private set; }
+
+    /// <summary>A window opens: it will be told the end of an update. Returns what it shows now.</summary>
+    public PanelView Watch(Action<PanelView> show)
+    {
+        _window = show;
+        return Applying ? PanelView.Applying : PanelView.Idle;
+    }
+
+    /// <summary>A window closes, and is not kept alive from here.</summary>
+    public void Leave(Action<PanelView> show)
+    {
+        if (_window == show) _window = null;
+    }
+
+    public void Began() => Applying = true;
+
+    public void Ended(PanelView view)
+    {
+        Applying = false;
+        _window?.Invoke(view);
+    }
+}
+
 /// <summary>What the tray says, once, about an update that ran.</summary>
 public static class ResultNotice
 {

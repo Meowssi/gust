@@ -17,8 +17,8 @@ partial class DashboardWindow
 {
     private const int PromptDeclined = 1223; // ERROR_CANCELLED
 
-    /// <summary>An elevated update is running: a window opened meanwhile offers nothing.</summary>
-    private static bool _applying;
+    /// <summary>While an elevated update runs, a window opened meanwhile offers nothing and is told how it ends.</summary>
+    private static readonly ApplyingState Pending = new();
 
     private CheckResult? _found;
     private CancellationTokenSource? _updateWork;
@@ -27,7 +27,7 @@ partial class DashboardWindow
     internal Action<string?> UpdateHandedOver { get; set; } = _ => { };
 
     /// <summary>The tray has seen what became of the update (or given up waiting).</summary>
-    internal static void UpdateIsOver() => _applying = false;
+    internal static void UpdateIsOver(PanelView view) => Pending.Ended(view);
 
     private static string DownloadFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Gust", "update");
@@ -42,8 +42,12 @@ partial class DashboardWindow
             if (_updateWork is { } work) work.Cancel(); // a download under way
             else if (_found is { } found) ShowUpdate(PanelView.After(found, Standing())); // "no" to the question
         };
-        Closed += (_, _) => _updateWork?.Cancel();
-        ShowUpdate(_applying ? PanelView.Applying : PanelView.Idle);
+        Closed += (_, _) =>
+        {
+            _updateWork?.Cancel();
+            Pending.Leave(ShowUpdate);
+        };
+        ShowUpdate(Pending.Watch(ShowUpdate));
     }
 
     internal void ShowUpdate(PanelView view)
@@ -67,7 +71,7 @@ partial class DashboardWindow
 
     private async Task CheckForUpdates()
     {
-        if (_applying || _updateWork is not null || AppVersion.Parse(BuildInfo.Number) is not { } installed) return;
+        if (Pending.Applying || _updateWork is not null || AppVersion.Parse(BuildInfo.Number) is not { } installed) return;
         using var work = new CancellationTokenSource();
         _updateWork = work;
         _found = null;
@@ -98,7 +102,7 @@ partial class DashboardWindow
 
     private async Task DownloadAndApply()
     {
-        if (_applying || _updateWork is not null || _found is not { Outcome: CheckOutcome.Available } found) return;
+        if (Pending.Applying || _updateWork is not null || _found is not { Outcome: CheckOutcome.Available } found) return;
         if (Standing() != UpdateStanding.Ready)
         {
             ShowUpdate(PanelView.After(found, Standing()));
@@ -125,7 +129,7 @@ partial class DashboardWindow
             }
             work.Token.ThrowIfCancellationRequested(); // the window was closed as the download ended
 
-            _applying = true;
+            Pending.Began();
             ShowUpdate(PanelView.Applying);
             var before = UpdateResult.Load(UpdateTrust.Paths.Result)?.Id;
             _log.Info($"Starting the update to {found.Manifest!.Version}");
@@ -136,9 +140,8 @@ partial class DashboardWindow
                 UpdateHandedOver(before); // stays "Updating" until the tray learns more, or is replaced
                 return;
             }
-            _applying = false;
             _log.Info($"The update did not start: {line}");
-            ShowUpdate(PanelView.Said(line));
+            Pending.Ended(PanelView.Said(line)); // on whichever window is open now
         }
         catch (OperationCanceledException)
         {
@@ -146,9 +149,10 @@ partial class DashboardWindow
         }
         catch (Exception ex)
         {
-            _applying = false;
             _log.Error($"The update could not start: {ex}");
-            ShowUpdate(PanelView.Said(UpdateText.CouldNotStart));
+            var view = PanelView.Said(UpdateText.CouldNotStart);
+            if (Pending.Applying) Pending.Ended(view);
+            else ShowUpdate(view);
         }
         finally
         {

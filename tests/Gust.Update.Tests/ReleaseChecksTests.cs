@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -82,6 +83,65 @@ public class ReleaseChecksTests
     [Fact]
     public void Release_notes_over_the_limit_are_refused() =>
         Assert.Contains("2000", ReleaseChecks.NotesProblem(new string('x', 2001)));
+
+    [Fact]
+    public void Releasing_needs_two_different_keys()
+    {
+        Assert.NotNull(ReleaseChecks.KeysProblem([]));
+        Assert.NotNull(ReleaseChecks.KeysProblem(["AAAA"]));
+        Assert.Contains("different", ReleaseChecks.KeysProblem(["AAAA", "AAAA"]));
+        Assert.Null(ReleaseChecks.KeysProblem(["AAAA", "BBBB"]));
+    }
+
+    /// <summary>The owner signs what the review showed, so a change made inside a merge commit has to be on it.</summary>
+    [Fact]
+    public void The_review_before_a_release_names_a_file_that_only_a_merge_commit_added()
+    {
+        var repo = Directory.CreateTempSubdirectory("gust-review-").FullName;
+        try
+        {
+            Git(repo, "init", "--quiet", "--initial-branch=main");
+            File.WriteAllText(Path.Combine(repo, "base.txt"), "base");
+            Git(repo, "add", ".");
+            Git(repo, "commit", "--quiet", "-m", "base");
+            var from = Git(repo, "rev-parse", "HEAD").Trim();
+            Git(repo, "checkout", "--quiet", "-b", "side");
+            File.WriteAllText(Path.Combine(repo, "side.txt"), "side");
+            Git(repo, "add", ".");
+            Git(repo, "commit", "--quiet", "-m", "side");
+            Git(repo, "checkout", "--quiet", "main");
+            Git(repo, "merge", "--quiet", "--no-ff", "--no-commit", "side");
+            File.WriteAllText(Path.Combine(repo, "slipped-in.txt"), "not on the side branch");
+            Git(repo, "add", ".");
+            Git(repo, "commit", "--quiet", "-m", "Merge pull request");
+            var to = Git(repo, "rev-parse", "HEAD").Trim();
+
+            foreach (var since in new[] { from, null })
+            {
+                var shown = string.Concat(ReleaseChecks.ReviewCommands(since, to).Select(args => Git(repo, args)));
+                Assert.Contains("slipped-in.txt", shown);
+                Assert.Contains("side.txt", shown);
+            }
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(repo, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(repo, recursive: true); // git marks its objects read-only
+        }
+    }
+
+    private static string Git(string folder, params string[] args)
+    {
+        var start = new ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardOutput = true, UseShellExecute = false };
+        string[] fixedSettings = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+            "-c", "core.autocrlf=false", "-c", "core.hooksPath=no-hooks"];
+        foreach (var arg in fixedSettings.Concat(args)) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        return output;
+    }
 
     [Fact]
     public void A_key_is_known_by_its_public_half()

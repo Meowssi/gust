@@ -201,8 +201,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         if (!_awaitingUpdate) return;
         _awaitingUpdate = false;
-        Ui.DashboardWindow.UpdateIsOver();
-        _form?.ShowUpdate(line is null ? PanelView.Idle : PanelView.Said(line));
+        Ui.DashboardWindow.UpdateIsOver(line is null ? PanelView.Idle : PanelView.Said(line));
     }
 
     // ---- Events, on the UI thread ----

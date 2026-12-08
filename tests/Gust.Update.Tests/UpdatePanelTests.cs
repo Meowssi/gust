@@ -113,6 +113,42 @@ public class UpdatePanelTests
     }
 
     [Fact]
+    public void A_window_opened_while_an_update_runs_is_told_how_it_ended()
+    {
+        var state = new ApplyingState();
+        List<PanelView> first = [], second = [];
+        Assert.Equal(PanelView.Idle, state.Watch(first.Add));
+        state.Began();
+        state.Leave(first.Add);
+        Assert.Equal(PanelView.Applying, state.Watch(second.Add));
+
+        state.Ended(PanelView.Said(UpdateText.Refused));
+
+        Assert.False(state.Applying);
+        Assert.Equal([PanelView.Said(UpdateText.Refused)], second);
+        Assert.Empty(first);
+    }
+
+    [Fact]
+    public void A_window_that_closed_is_let_go_but_closing_an_older_one_does_not_drop_the_newer()
+    {
+        var state = new ApplyingState();
+        List<PanelView> older = [], newer = [];
+        state.Watch(older.Add);
+        state.Watch(newer.Add);
+        state.Leave(older.Add);
+        state.Began();
+        state.Ended(PanelView.Idle);
+        Assert.Single(newer);
+
+        state.Leave(newer.Add);
+        state.Began();
+        state.Ended(PanelView.Idle);
+        Assert.Single(newer);
+        Assert.Empty(older);
+    }
+
+    [Fact]
     public void The_tray_keeps_looking_while_an_update_runs_or_is_awaited()
     {
         Assert.True(ResultNotice.KeepLooking(Result(UpdateResult.Running), null, awaiting: false));

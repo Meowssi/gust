@@ -44,6 +44,27 @@ public static partial class ReleaseChecks
         return null;
     }
 
+    /// <summary>
+    /// The git commands that show the owner what they are about to sign: each commit and its files, a merge with everything
+    /// it changed (git shows none of that unless asked), then the whole difference once more.
+    /// </summary>
+    /// <param name="from">The last release's commit, or null when there is no release yet.</param>
+    public static IReadOnlyList<string[]> ReviewCommands(string? from, string commit)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(commit);
+        string[] log = ["--no-pager", "log", "--stat=200", "--diff-merges=first-parent", from is null ? commit : $"{from}..{commit}"];
+        return from is null ? [log] : [log, ["--no-pager", "diff", "--stat=200", from, commit]];
+    }
+
+    /// <summary>An everyday key and a spare: the same one twice leaves no spare.</summary>
+    public static string? KeysProblem(IReadOnlyList<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        return keys.Distinct(StringComparer.Ordinal).Count() < 2
+            ? "UpdateKeys.cs needs two different public keys, the everyday one and the spare."
+            : null;
+    }
+
     public static string PublicKeyOf(ECDsa key)
     {
         ArgumentNullException.ThrowIfNull(key);
