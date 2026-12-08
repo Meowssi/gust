@@ -9,7 +9,7 @@
 
   <!-- The release this code builds. Raise it before publishing the next one; the app shows it in its logs and Settings. -->
   <PropertyGroup>
-    <Version>2.0.0-beta.4</Version>
+    <Version>2.0.0-beta.5</Version>
   </PropertyGroup>
 
   <!-- A built exe must not carry the folder it was built in: that folder names the Windows user who built it. -->
