@@ -1,4 +1,5 @@
 using System.Globalization;
+using Gust.Core;
 using Gust.Core.Control;
 using Gust.Core.Devices;
 using Gust.Core.Devices.Board;
@@ -114,7 +115,9 @@ public sealed class GustEngine : IWatchdogTarget
     /// <summary>A log line decided under the lock, written after it is released.</summary>
     private readonly record struct LogOp(LogKind Kind, string Text, string? OnceKey = null);
 
-    private sealed record FullSpeedWrite(string Key, int Port, Task<bool> Task);
+    private sealed record FullSpeedWrite(string Key, int Port, Task<SpeedWrite> Task);
+
+    private sealed record FullSpeedResult(string Key, int Port, bool Acked, string? Why);
 
     private readonly IReadOnlyList<IFanSource> _sources;
     private readonly HashSet<string> _loggedOnce = new(StringComparer.Ordinal); // error lines logged once ever; under its own lock
@@ -224,7 +227,8 @@ public sealed class GustEngine : IWatchdogTarget
             {
                 var present = entries.Where(e => !e.Gone && ReferenceEquals(e.Source, s) && IsWatched(e)).ToList(); // a left-alone device is not counted
                 return new HeartbeatSource(s.Id, present.Count, !present.Any(e => IsStuck(e, now) || e.NotObeying));
-            }).ToList());
+            }).ToList(),
+            BuildInfo.Number);
     }
 
     /// <summary>
@@ -242,8 +246,9 @@ public sealed class GustEngine : IWatchdogTarget
         Volatile.Write(ref _latchWritesTicks, now.Ticks);
         var writes = QueueFullSpeed(Entries);
         if (newly) _log.Error($"Latched all fans at 100% ({reason})");
-        var (acked, total) = Count(await AwaitFullSpeedAsync(writes).ConfigureAwait(false));
-        if (acked < total) _log.Error($"Latch: {acked} of {total} writes acknowledged");
+        var results = await AwaitFullSpeedAsync(writes).ConfigureAwait(false);
+        var (acked, total) = Count(results);
+        if (acked < total) _log.Error($"Latch: {acked} of {total} writes acknowledged{Missed(results)}");
     }
 
     /// <summary>
@@ -258,8 +263,9 @@ public sealed class GustEngine : IWatchdogTarget
         foreach (var e in entries) SealQuietly(e.Controller);
         var writes = QueueFullSpeed(entries);
         _log.Error($"Final fail-safe ({reason}): controllers sealed, all fans set to 100%");
-        var (acked, total) = Count(await AwaitFullSpeedAsync(writes).ConfigureAwait(false));
-        _log.Error($"Final fail-safe: {acked} of {total} writes acknowledged");
+        var results = await AwaitFullSpeedAsync(writes).ConfigureAwait(false);
+        var (acked, total) = Count(results);
+        _log.Error($"Final fail-safe: {acked} of {total} writes acknowledged{Missed(results)}");
     }
 
     /// <summary>
@@ -274,8 +280,9 @@ public sealed class GustEngine : IWatchdogTarget
         if (entry is null || !IsWatched(entry) || entry.Controller is not { } controller) return;
         controller.Reopen();
         if (Final) SealQuietly(controller);
-        var (acked, total) = Count(await AwaitFullSpeedAsync(QueueFullSpeed([entry])).ConfigureAwait(false));
-        _log.Once("reopen:" + key, $"Controller {key} stuck; reopened on a fresh handle, {acked} of {total} writes at 100% acknowledged");
+        var results = await AwaitFullSpeedAsync(QueueFullSpeed([entry])).ConfigureAwait(false);
+        var (acked, total) = Count(results);
+        _log.Once("reopen:" + key, $"Controller {key} stuck; reopened on a fresh handle, {acked} of {total} writes at 100% acknowledged{Missed(results)}");
         // In the background: pnputil can take seconds, and the watchdog abandons (and counts toward exit) a
         // reopen still running after 5 s.
         if (acked == 0 && total > 0 && entry.Source.Kind == FanSourceKind.UsbController) _ = Task.Run(() => RestartDevice(entry.Source, key));
@@ -338,7 +345,7 @@ public sealed class GustEngine : IWatchdogTarget
             ? "Started: no controllers found; retrying every 5 s"
             : $"Started: {entries.Length} controllers ({string.Join(", ", entries.Select(e => e.Key))}); all fans 100% until temperatures are read");
         var (acked, total) = Count(results);
-        _log.Info($"Start: {acked} of {total} writes at 100% acknowledged");
+        _log.Info($"Start: {acked} of {total} writes at 100% acknowledged{Missed(results)}");
     }
 
     /// <summary>
@@ -369,7 +376,7 @@ public sealed class GustEngine : IWatchdogTarget
         MarkUnacknowledged(results);
         _log.Info("Resumed: controllers reopened; all fans 100% until temperatures are read");
         var (acked, total) = Count(results);
-        _log.Info($"Resume: {acked} of {total} writes at 100% acknowledged");
+        _log.Info($"Resume: {acked} of {total} writes at 100% acknowledged{Missed(results)}");
     }
 
     /// <summary>
@@ -1319,8 +1326,9 @@ public sealed class GustEngine : IWatchdogTarget
         LogOpened(opened.Values, failed, logs);
         foreach (var a in heldNew)
         {
-            var (acked, total) = Count(heldResults.Where(r => r.Key == a.Key).ToList());
-            logs.Add(new LogOp(LogKind.Info, $"Controller {a.Key} found with fans Gust controls: {acked} of {total} writes at 100% acknowledged"));
+            var mine = heldResults.Where(r => r.Key == a.Key).ToList();
+            var (acked, total) = Count(mine);
+            logs.Add(new LogOp(LogKind.Info, $"Controller {a.Key} found with fans Gust controls: {acked} of {total} writes at 100% acknowledged{Missed(mine)}"));
         }
         foreach (var g in goneNow) logs.Add(new LogOp(LogKind.Info, $"Controller {g.Key} disconnected"));
         foreach (var line in disposeErrors) logs.Add(new LogOp(LogKind.Error, line));
@@ -1453,9 +1461,9 @@ public sealed class GustEngine : IWatchdogTarget
             {
                 if (!IsControlled(e.Source, fan)) continue;
                 var port = fan.Key.Index;
-                Task<bool> w;
-                try { w = e.Controller.SetSpeedAsync(port, FullSpeed, RequestPriority.Urgent, CancellationToken.None); }
-                catch (Exception) { w = Task.FromResult(false); }
+                Task<SpeedWrite> w;
+                try { w = e.Controller.SetSpeedExplainedAsync(port, FullSpeed, RequestPriority.Urgent, CancellationToken.None); }
+                catch (Exception ex) { w = Task.FromResult(new SpeedWrite(false, $"error: {ex.Message}")); }
                 _ = w.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default); // observed
                 writes.Add(new FullSpeedWrite(e.Key, port, w));
@@ -1465,21 +1473,45 @@ public sealed class GustEngine : IWatchdogTarget
     }
 
     /// <summary>Awaits queued 100% writes together, up to 2 s; one result per write (not finished in time counts as not acknowledged).</summary>
-    private static async Task<List<(string Key, int Port, bool Acked)>> AwaitFullSpeedAsync(List<FullSpeedWrite> writes)
+    private static async Task<List<FullSpeedResult>> AwaitFullSpeedAsync(List<FullSpeedWrite> writes)
     {
         try { await Task.WhenAll(writes.Select(w => w.Task)).WaitAsync(FailSafeWriteWait).ConfigureAwait(false); }
         catch (Exception) { /* timed out or a write failed: counted below */ }
-        return writes.Select(w => (w.Key, w.Port, w.Task.IsCompletedSuccessfully && w.Task.Result)).ToList();
+        return writes.Select(Result).ToList();
     }
 
-    private static (int Acked, int Total) Count(List<(string Key, int Port, bool Acked)> results) =>
+    private static FullSpeedResult Result(FullSpeedWrite w)
+    {
+        var t = w.Task;
+        if (!t.IsCompleted) return new(w.Key, w.Port, false, $"not finished within {FailSafeWriteWait.TotalSeconds:0} s");
+        if (t.IsCompletedSuccessfully) return new(w.Key, w.Port, t.Result.Acked, t.Result.Why);
+        return new(w.Key, w.Port, false, t.IsFaulted ? $"error: {t.Exception!.GetBaseException().Message}" : "cancelled");
+    }
+
+    private static (int Acked, int Total) Count(List<FullSpeedResult> results) =>
         (results.Count(r => r.Acked), results.Count);
 
+    /// <summary>
+    /// For the log: empty when every write was acknowledged, else "; not acknowledged: key port 3 (why); key ports 1, 2 (why)",
+    /// one group per controller and reason.
+    /// </summary>
+    private static string Missed(List<FullSpeedResult> results)
+    {
+        var groups = results.Where(r => !r.Acked)
+            .GroupBy(r => (r.Key, Why: OneLine(r.Why ?? "no reason given")))
+            .Select(g => $"{g.Key.Key} {(g.Count() == 1 ? "port" : "ports")} {string.Join(", ", g.Select(r => r.Port))} ({g.Key.Why})")
+            .ToList();
+        return groups.Count == 0 ? "" : "; not acknowledged: " + string.Join("; ", groups);
+    }
+
+    /// <summary>A reason can carry an exception's own line breaks; a log entry is one line.</summary>
+    private static string OneLine(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>A 100% write that was not acknowledged leaves its port due, so the next tick writes it again.</summary>
-    private void MarkUnacknowledged(List<(string Key, int Port, bool Acked)> results)
+    private void MarkUnacknowledged(List<FullSpeedResult> results)
     {
         lock (_lock)
-            foreach (var (key, port, acked) in results)
+            foreach (var (key, port, acked, _) in results)
                 if (!acked) _dirty.Add((key, port));
     }
 

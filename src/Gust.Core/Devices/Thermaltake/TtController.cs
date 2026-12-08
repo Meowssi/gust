@@ -28,10 +28,17 @@ public sealed class TtController : IFanController
         return reply is null ? null : TtProtocol.ParseFanReply(reply, port);
     }
 
-    public async Task<bool> SetSpeedAsync(int port, int percent, RequestPriority p, CancellationToken ct)
+    public async Task<bool> SetSpeedAsync(int port, int percent, RequestPriority p, CancellationToken ct) =>
+        (await SetSpeedExplainedAsync(port, percent, p, ct).ConfigureAwait(false)).Acked;
+
+    public async Task<SpeedWrite> SetSpeedExplainedAsync(int port, int percent, RequestPriority p, CancellationToken ct)
     {
-        var reply = await _queue.RequestAsync(TtProtocol.SetSpeed(port, percent, Info.OutputReportLength), p, expectReply: true, ct).ConfigureAwait(false);
-        return reply is not null && TtProtocol.IsAck(reply, TtProtocol.Set, TtProtocol.Fan);
+        string? why = null;
+        var reply = await _queue.RequestAsync(TtProtocol.SetSpeed(port, percent, Info.OutputReportLength), p, expectReply: true, ct,
+            whyNot: w => why = w).ConfigureAwait(false);
+        if (reply is null) return new SpeedWrite(false, why);
+        if (TtProtocol.IsAck(reply, TtProtocol.Set, TtProtocol.Fan)) return new SpeedWrite(true);
+        return new SpeedWrite(false, reply.Length >= 4 ? $"the controller answered {reply[3]:X2}, not OK" : "the reply was too short");
     }
 
     public void SubmitLighting(int port, ReadOnlySpan<Rgb> leds)

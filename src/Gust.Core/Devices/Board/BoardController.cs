@@ -101,23 +101,36 @@ public sealed class BoardController : IReleasableFanController
         if (ct.IsCancellationRequested) return Task.FromResult<FanReading?>(null);
         var tcs = new TaskCompletionSource<FanReading?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var req = Enqueue(p, false, port, () => tcs.TrySetResult(DoRead(port)), () => tcs.TrySetResult(null));
-        return WaitAsync(tcs, req, null, ct);
+        return WaitAsync(tcs, req, _ => null, null, ct);
     }
 
-    public Task<bool> SetSpeedAsync(int port, int percent, RequestPriority p, CancellationToken ct)
+    public async Task<bool> SetSpeedAsync(int port, int percent, RequestPriority p, CancellationToken ct) =>
+        (await SetSpeedExplainedAsync(port, percent, p, ct).ConfigureAwait(false)).Acked;
+
+    public Task<SpeedWrite> SetSpeedExplainedAsync(int port, int percent, RequestPriority p, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || !WriteAllowed(percent, p)) return Task.FromResult(false);
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var req = Enqueue(p, true, port, () => tcs.TrySetResult(DoWrite(port, percent, p)), () => tcs.TrySetResult(false));
-        return WaitAsync(tcs, req, false, ct);
+        if (ct.IsCancellationRequested) return Task.FromResult(new SpeedWrite(false, Cancelled));
+        if (!WriteAllowed(percent, p)) return Task.FromResult(new SpeedWrite(false, Refused));
+        var tcs = new TaskCompletionSource<SpeedWrite>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var req = Enqueue(p, true, port, () => tcs.TrySetResult(DoWrite(port, percent, p)),
+            () => tcs.TrySetResult(new SpeedWrite(false, _disposed ? Closed : "not sent: dropped from the queue")));
+        return WaitAsync(tcs, req,
+            waiting => new SpeedWrite(false, waiting
+                ? $"not sent yet: still waiting after {RequestTimeoutMs} ms" // behind another call; an Urgent write may still land
+                : $"no answer within {RequestTimeoutMs} ms"),
+            new SpeedWrite(false, Cancelled), ct);
     }
+
+    private const string Cancelled = "not sent: cancelled";
+    private const string Closed = "not sent: the controller was closed";
+    private const string Refused = "not sent: sealed or below the lowest allowed speed";
 
     public Task<bool> ReleaseAsync(int port, CancellationToken ct)
     {
         if (ct.IsCancellationRequested || _sealed) return Task.FromResult(false);
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var req = Enqueue(RequestPriority.Fan, false, port, () => tcs.TrySetResult(DoRelease(port)), () => tcs.TrySetResult(false), isRelease: true);
-        return WaitAsync(tcs, req, false, ct);
+        return WaitAsync(tcs, req, _ => false, false, ct);
     }
 
     // --- caller side -------------------------------------------------------------------------
@@ -160,13 +173,19 @@ public sealed class BoardController : IReleasableFanController
         return req;
     }
 
+    private bool IsWaiting(Request req)
+    {
+        lock (_q) return _urgent.Contains(req) || _fan.Contains(req);
+    }
+
     /// <summary>Removes the request when it has not started. True when it was still waiting.</summary>
     private bool TryRemove(Request req)
     {
         lock (_q) return _urgent.Remove(req) || _fan.Remove(req);
     }
 
-    private async Task<T> WaitAsync<T>(TaskCompletionSource<T> tcs, Request? req, T failValue, CancellationToken ct)
+    /// <summary><paramref name="timedOut"/> is told whether the request had not started when the wait ran out.</summary>
+    private async Task<T> WaitAsync<T>(TaskCompletionSource<T> tcs, Request? req, Func<bool, T> timedOut, T cancelled, CancellationToken ct)
     {
         if (tcs.Task.IsCompleted) return tcs.Task.Result;
         try
@@ -177,15 +196,16 @@ public sealed class BoardController : IReleasableFanController
         {
             // A cancellation is never a device failure. A request that has not started never runs.
             if (req is not null) TryRemove(req);
-            return failValue;
+            return cancelled;
         }
         catch (TimeoutException)
         {
+            var waiting = req is not null && IsWaiting(req);
             // A waiting non-Urgent request is withdrawn: after a hang a stale backlog must not run.
             // An Urgent one (a 100% fail-safe write) stays queued and still lands.
             if (req is not null && req.Priority != RequestPriority.Urgent) TryRemove(req);
             if (!tcs.Task.IsCompleted) NoteFailure();
-            return tcs.Task.IsCompleted ? tcs.Task.Result : failValue;
+            return tcs.Task.IsCompleted ? tcs.Task.Result : timedOut(waiting);
         }
     }
 
@@ -283,9 +303,9 @@ public sealed class BoardController : IReleasableFanController
         return header is null ? null : new FanReading(port, header.Percent ?? 0, header.Rpm ?? 0);
     }
 
-    private bool DoWrite(int port, int percent, RequestPriority p)
+    private SpeedWrite DoWrite(int port, int percent, RequestPriority p)
     {
-        if (!WriteAllowed(percent, p)) return false; // seal and floor, again at execution
+        if (!WriteAllowed(percent, p)) return new SpeedWrite(false, Refused); // seal and floor, again at execution
         bool unknown = false;
         try
         {
@@ -295,16 +315,23 @@ public sealed class BoardController : IReleasableFanController
                 // The cache may be old; look once more before refusing.
                 header = RefreshCore(false).FirstOrDefault(x => x.Index == port);
             }
-            if (header is null || !header.HasControl) return false;
+            if (header is null) return new SpeedWrite(false, "not sent: no such header");
+            if (!header.HasControl) return new SpeedWrite(false, "not sent: the header has no speed control");
         }
         catch
         {
             // Headers unknown. A fail-safe 100% is still attempted; any other write is not.
             unknown = true;
         }
-        if (unknown && !(p == RequestPriority.Urgent && percent == 100)) return false;
-        try { return CallGuarded(() => _chip.SetSoftware(port, percent), () => WriteAllowed(percent, p)); }
-        catch { return false; }
+        if (unknown && !(p == RequestPriority.Urgent && percent == 100)) return new SpeedWrite(false, "not sent: the headers could not be read");
+        try
+        {
+            return CallGuarded(() => _chip.SetSoftware(port, percent), () => WriteAllowed(percent, p))
+                ? new SpeedWrite(true)
+                : new SpeedWrite(false, Refused);
+        }
+        catch (ObjectDisposedException) when (_disposed) { return new SpeedWrite(false, Closed); }
+        catch (Exception ex) { return new SpeedWrite(false, $"chip error: {ex.Message}"); }
     }
 
     private bool DoRelease(int port)

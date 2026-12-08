@@ -114,6 +114,9 @@ public sealed class GustService : ServiceBase
     public void Start()
     {
         if (Interlocked.Exchange(ref _starting, 1) != 0) return;
+#if GUST_FAULT_START
+        TestFault.Throw("the service fails to start");
+#endif
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             Fail("unhandled exception", e.ExceptionObject as Exception ?? new InvalidOperationException(e.ExceptionObject?.ToString()));
         TaskScheduler.UnobservedTaskException += (_, e) =>
@@ -199,7 +202,16 @@ public sealed class GustService : ServiceBase
         var engine = _engine!;
         engine.StartAsync().GetAwaiter().GetResult(); // fans at 100% before anything else
         _started.Set();
+#if GUST_FAULT_HANG
+        var ticks = 0;
+        RunEvery(() => ControlEvery, runNow: false, () =>
+        {
+            if (++ticks > 5) Thread.Sleep(Timeout.Infinite); // test fault: the control loop hangs
+            engine.TickAsync().GetAwaiter().GetResult();
+        });
+#else
         RunEvery(() => ControlEvery, runNow: false, () => engine.TickAsync().GetAwaiter().GetResult());
+#endif
     }
 
     private void WatchdogLoop()

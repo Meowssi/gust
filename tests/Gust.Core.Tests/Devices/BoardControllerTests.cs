@@ -73,6 +73,64 @@ public sealed class BoardControllerTests : IDisposable
         Assert.Equal(0, _chip.Count("SetSoftware"));
     }
 
+    private Task<SpeedWrite> Explained(int port) =>
+        ((IFanController)_c).SetSpeedExplainedAsync(port, 100, RequestPriority.Urgent, default);
+
+    [Fact]
+    public async Task Explained_Acked_NoReason() => Assert.Equal(new SpeedWrite(true), await Explained(1));
+
+    [Fact]
+    public async Task Explained_NoSuchHeader() => Assert.Equal(new SpeedWrite(false, "not sent: no such header"), await Explained(9));
+
+    [Fact]
+    public async Task Explained_HeaderWithoutControl()
+    {
+        _chip.Headers = [new BoardHeader(1, "Sensor only", 900, false, null, 0)];
+        Assert.Equal(new SpeedWrite(false, "not sent: the header has no speed control"), await Explained(1));
+    }
+
+    [Fact]
+    public async Task Explained_ChipThrows()
+    {
+        _chip.Throw = true;
+        Assert.Equal(new SpeedWrite(false, "chip error: fake chip failure"), await Explained(1));
+    }
+
+    [Fact]
+    public async Task Explained_ChipDoesNotAnswer()
+    {
+        _chip.Block = new ManualResetEventSlim(false);
+        Assert.Equal(new SpeedWrite(false, "no answer within 1000 ms"), await Explained(1));
+    }
+
+    [Fact]
+    public async Task Explained_WaitingBehindAHungCall_SaysNotSentYet()
+    {
+        _chip.Headers = [new BoardHeader(1, "Pump Fan", 1807, true, 100, 0), new BoardHeader(2, "Case Fan", 900, true, 100, 0)];
+        _chip.Block = new ManualResetEventSlim(false);
+        var first = Explained(1);
+        Assert.True(_chip.Entered.Wait(2000));
+
+        Assert.Equal(new SpeedWrite(false, "not sent yet: still waiting after 1000 ms"), await Explained(2));
+        Assert.Equal(new SpeedWrite(false, "no answer within 1000 ms"), await first);
+    }
+
+    [Fact]
+    public async Task Explained_ClosedWhileWaiting_SaysClosed()
+    {
+        _chip.Block = new ManualResetEventSlim(false);
+        var running = Explained(1);
+        Assert.True(_chip.Entered.Wait(2000));
+        var waiting = Explained(1);
+
+        _c.Dispose();
+
+        Assert.Equal(new SpeedWrite(false, "not sent: the controller was closed"), await waiting);
+        _chip.Block.Set();
+        // The first write was reading the headers when the controller closed: that is not the chip's fault.
+        Assert.Equal(new SpeedWrite(false, "not sent: the controller was closed"), await running);
+    }
+
     [Fact]
     public async Task Release_CallsSetDefault()
     {

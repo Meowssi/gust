@@ -12,6 +12,7 @@ using Gust.Core.Time;
 using Gust.Hid;
 using Gust.Sensors;
 using Gust.Service;
+using Gust.Update;
 using Microsoft.Win32;
 
 namespace Gust.Install;
@@ -46,6 +47,7 @@ internal static class Installer
 
     private static readonly TimeSpan TrayExitWait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ServiceStopWait = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LateStopWait = TimeSpan.FromSeconds(45); // past the service's own 30 s exit when it hangs
     private static readonly TimeSpan ThermaltakeExitWait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(30);
@@ -68,6 +70,19 @@ internal static class Installer
         {
             log.Error("A Gust --console run is active and owns the controllers; end it with --console-stop, then install again. Nothing was changed.");
             return 1;
+        }
+        using var updating = UpdateLock.TryTake();
+        var unfinished = UpdateMarker.Load(UpdateTrust.Paths.Marker);
+        if (!InstallGate.MayProceed(updating is not null, unfinished?.SupervisorPid, ParentProcessId(log)))
+        {
+            log.Error("An update of Gust is running; wait for it to finish, then install again. Nothing was changed.");
+            return 1;
+        }
+        if (updating is not null && File.Exists(UpdateTrust.Paths.Marker))
+        {
+            log.Info("An earlier update never finished; this install replaces it");
+            UpdateTask.Delete(log);
+            File.Delete(UpdateTrust.Paths.Marker);
         }
         var service = new ServiceRegistration(log);
         if (ServiceRegistration.Exists())
@@ -104,12 +119,30 @@ internal static class Installer
     private static int Update(InstallLog log, ServiceRegistration service)
     {
         if (!service.CloseTrays()) return Stop(log, "telling the trays to exit failed; nothing was changed");
+        // From here on nothing may leave the PC without a running service: every way out, an unexpected error included,
+        // starts it again.
+        try
+        {
+            return StopAndReplace(log, service);
+        }
+        catch (Exception ex)
+        {
+            log.Error($"Unexpected error: {ex}");
+            return RestartAfterFailure(log, service, "the update failed part-way");
+        }
+    }
+
+    private static int StopAndReplace(InstallLog log, ServiceRegistration service)
+    {
         EndTrays(log, TrayExitWait);
-        if (!service.StopAndWait(ServiceStopWait)) return Stop(log, "the service did not stop; nothing was replaced");
+        if (!service.StopAndWait(ServiceStopWait)) return RestartAfterFailure(log, service, "the service did not stop; nothing was replaced");
+#if GUST_FAULT_INSTALL
+        TestFault.Throw("the install fails after the service is stopped");
+#endif
         if (!CopyExe(log)) return RestartAfterFailure(log, service, "copying the new exe failed; the old one is kept");
         var notSaved = SaveControllersOnce(log, service);
         if (!service.ConfigureRecovery()) return RestartAfterFailure(log, service, "setting the service's restart-on-failure failed");
-        if (!service.Start()) return Stop(log, "starting the service failed");
+        if (!service.Start()) return RestartAfterFailure(log, service, "starting the service failed");
         var repaired = RepairRunValue(log);
         StartTray(log);
         if (repaired) RecordFirstInstallComplete(log); // this update finished the first install
@@ -123,7 +156,7 @@ internal static class Installer
     private static int RestartAfterFailure(InstallLog log, ServiceRegistration service, string why)
     {
         log.Error($"Stopped: {why}. Starting the service and the tray again.");
-        log.Info(service.Start() ? "The Gust service was started again" : "ERROR: the Gust service could not be started again; start it with: sc start Gust");
+        log.Info(service.StartAgain(LateStopWait) ? "The Gust service is running again" : "ERROR: the Gust service could not be started again; start it with: sc start Gust");
         StartTray(log);
         return 1;
     }
@@ -162,7 +195,10 @@ internal static class Installer
         }
     }
 
-    /// <summary>Copies this exe to Program Files (retried for a few seconds while a just-stopped process lets go of the file).</summary>
+    /// <summary>
+    /// Copies this exe to Program Files, whole or not at all (retried for a few seconds while a just-stopped process lets go
+    /// of the file).
+    /// </summary>
     private static bool CopyExe(InstallLog log)
     {
         var source = Environment.ProcessPath;
@@ -176,25 +212,16 @@ internal static class Installer
             log.Info($"Running from {InstalledExe}; nothing to copy");
             return true;
         }
-        for (var attempt = 1; ; attempt++)
+        try
         {
-            try
-            {
-                Directory.CreateDirectory(InstallDir);
-                File.Copy(source, InstalledExe, overwrite: true);
-                log.Info($"Copied {source} to {InstalledExe}");
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                if (attempt >= 5)
-                {
-                    log.Error($"Could not copy {source} to {InstalledExe}: {ex.Message}");
-                    return false;
-                }
-                log.Detail($"Copy attempt {attempt} failed ({ex.Message}); retrying in 1 s");
-                Thread.Sleep(TimeSpan.FromSeconds(1));
-            }
+            SafeCopy.Replace(source, InstalledExe);
+            log.Info($"Copied {source} to {InstalledExe}");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Error($"Could not copy {source} to {InstalledExe}: {ex.Message}");
+            return false;
         }
     }
 
@@ -437,7 +464,7 @@ internal static class Installer
     }
 
     /// <summary>Starts the tray without admin rights: explorer.exe hands the program to the user's own desktop session.</summary>
-    private static void StartTray(InstallLog log)
+    internal static void StartTray(InstallLog log)
     {
         var (code, _) = RunCommand(log, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
             [InstalledExe], ShortCommandTimeout);
@@ -449,6 +476,8 @@ internal static class Installer
 
     private static int UninstallElevated(InstallLog log)
     {
+        using var updating = UpdateLock.TryTake();
+        if (updating is null) return Stop(log, "an update of Gust is running; wait for it to finish. Nothing was removed");
         if (ServiceRegistration.Exists())
         {
             var service = new ServiceRegistration(log);
@@ -461,6 +490,7 @@ internal static class Installer
             log.Info("The Gust service is not installed");
         }
 
+        UpdateTask.Delete(log);
         RemoveRunValue(log);
         ReenableThermaltakeTask(log);
         EndTrays(log, TimeSpan.Zero);
@@ -549,7 +579,7 @@ internal static class Installer
     // ---- Trays ----
 
     /// <summary>Waits up to <paramref name="wait"/> for every tray process to exit, then ends the rest.</summary>
-    private static void EndTrays(InstallLog log, TimeSpan wait)
+    internal static void EndTrays(InstallLog log, TimeSpan wait)
     {
         var parent = ParentProcessId(log);
         var deadline = Clock.Now + wait;
@@ -605,7 +635,7 @@ internal static class Installer
     }
 
     /// <summary>The process that launched this one (WMI). Null, logged, when it cannot be read.</summary>
-    private static int? ParentProcessId(InstallLog log)
+    internal static int? ParentProcessId(InstallLog log)
     {
         try
         {
@@ -644,7 +674,7 @@ internal static class Installer
 
     // ---- Elevation, logging, commands ----
 
-    private static bool IsElevated()
+    internal static bool IsElevated()
     {
         using var identity = WindowsIdentity.GetCurrent();
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
@@ -690,7 +720,7 @@ internal static class Installer
     /// followed), then runs <paramref name="body"/> with the install log. When the folder cannot be secured, an
     /// install stops (nothing changed yet); an uninstall carries on with console output only and writes nothing there.
     /// </summary>
-    private static int RunElevated(string arg, bool folderRequired, Func<InstallLog, int> body)
+    internal static int RunElevated(string arg, bool folderRequired, Func<InstallLog, int> body)
     {
         var log = new InstallLog();
         try

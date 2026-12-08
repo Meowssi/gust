@@ -78,6 +78,29 @@ internal sealed class ServiceRegistration
     }
 
     /// <summary>
+    /// After a failed update: makes the service run, whatever state it was left in. A stop still pending (it timed out
+    /// earlier) is waited for first, so the service does not finish stopping after we looked. True when it is running.
+    /// </summary>
+    public bool StartAgain(TimeSpan stopWait)
+    {
+        try
+        {
+            using var sc = new ServiceController(Name);
+            if (sc.Status == ServiceControllerStatus.StopPending) sc.WaitForStatus(ServiceControllerStatus.Stopped, stopWait);
+        }
+        catch (System.ServiceProcess.TimeoutException)
+        {
+            _log.Error($"The Gust service has still not stopped after {stopWait.TotalSeconds:0} s more");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _log.Error($"Could not read the Gust service's state: {ex.Message}");
+        }
+        if (CurrentStatus() is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending) return true;
+        return Start() && CurrentStatus() is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending;
+    }
+
+    /// <summary>
     /// <c>sc control Gust 128</c>: the service tells every tray to exit. A service that is not running has no
     /// trays connected, so "not active" (1062) counts as done. False on any other failure.
     /// </summary>

@@ -2,13 +2,16 @@
   <Folder Name="/src/">
     <Project Path="src/Gust.Ai/Gust.Ai.csproj" />
     <Project Path="src/Gust.Core/Gust.Core.csproj" />
+    <Project Path="src/Gust.Update/Gust.Update.csproj" />
     <Project Path="src/Gust/Gust.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Gust.Ai.Tests/Gust.Ai.Tests.csproj" />
     <Project Path="tests/Gust.Core.Tests/Gust.Core.Tests.csproj" />
+    <Project Path="tests/Gust.Update.Tests/Gust.Update.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Gust.Probe/Gust.Probe.csproj" />
+    <Project Path="tools/Gust.Release/Gust.Release.csproj" />
   </Folder>
 </Solution>

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Gust.Core;
 using Gust.Core.Control;
 using Gust.Core.Devices;
 using Gust.Core.Engine;
@@ -123,6 +124,8 @@ public sealed partial class GustEngineTests : IDisposable
         return Directory.Exists(dir) ? string.Concat(Directory.GetFiles(dir, "*.log").Order().Select(ReadShared)) : "";
     }
 
+    private const string TrioMissed = "; not acknowledged: trio-1 ports 1, 2, 3, 4, 5 (no reason given)";
+
     /// <summary>Lines that end with exactly this level and message.</summary>
     private int LogCount(string levelAndMessage) =>
         LogText().Split(Environment.NewLine).Count(l => l.EndsWith(" [Gust] " + levelAndMessage, StringComparison.Ordinal));
@@ -151,7 +154,17 @@ public sealed partial class GustEngineTests : IDisposable
         }
     }
 
+    /// <summary>The service's version, last on every heartbeat.</summary>
+    private static readonly string HeartbeatTail = $",\"version\":\"{BuildInfo.Number}\"}}";
+
     private HeartbeatController Hb(GustEngine e, string key) => e.BuildHeartbeat().Controllers.Single(c => c.Key == key);
+
+    [Fact]
+    public async Task Heartbeat_CarriesTheServiceVersion()
+    {
+        var e = await Started(GustSettings.Default);
+        Assert.Equal(BuildInfo.Number, e.BuildHeartbeat().Version);
+    }
 
     // ---- Tests ----
 
@@ -632,7 +645,7 @@ public sealed partial class GustEngineTests : IDisposable
                 await Task.Run(() => e.ControllerHealth).WaitAsync(limit));
             var hb = await Task.Run(() => e.BuildHeartbeat()).WaitAsync(limit);
             Assert.Equal(
-                """{"type":"heartbeat","v":7,"tempAgeMs":2000,"controlAgeMs":2000,"controllers":[{"key":"quad-1","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"quad-2","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"trio-1","rtAgeMs":2000,"notObeying":false,"gone":false}],"sources":[{"id":"tt","devices":3,"protecting":true}]}""",
+                """{"type":"heartbeat","v":7,"tempAgeMs":2000,"controlAgeMs":2000,"controllers":[{"key":"quad-1","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"quad-2","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"trio-1","rtAgeMs":2000,"notObeying":false,"gone":false}],"sources":[{"id":"tt","devices":3,"protecting":true}]""" + HeartbeatTail,
                 MessageCodec.Encode(hb));
 
             await Task.Run(() => e.LatchAllAsync("lock test")).WaitAsync(limit);
@@ -662,7 +675,7 @@ public sealed partial class GustEngineTests : IDisposable
         _clock.Advance(S(3));
         Assert.Equal(S(3), e.ControlAge);
         Assert.Equal(S(3), e.TemperatureAge);
-        Assert.Equal("""{"type":"heartbeat","v":7,"tempAgeMs":3000,"controlAgeMs":3000,"controllers":[],"sources":[{"id":"tt","devices":0,"protecting":true}]}""", MessageCodec.Encode(e.BuildHeartbeat()));
+        Assert.Equal("""{"type":"heartbeat","v":7,"tempAgeMs":3000,"controlAgeMs":3000,"controllers":[],"sources":[{"id":"tt","devices":0,"protecting":true}]""" + HeartbeatTail, MessageCodec.Encode(e.BuildHeartbeat()));
 
         await e.StartAsync().WaitAsync(Wait);
         Assert.Equal(TimeSpan.Zero, e.ControlAge);
@@ -871,7 +884,7 @@ public sealed partial class GustEngineTests : IDisposable
     {
         _discovery.FailWrites("trio-1", true);
         var e = await Started(Manual(40));
-        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged"));
+        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged" + TrioMissed));
         var trio = C("trio-1");
         Assert.Empty(trio.Writes);
 
@@ -941,18 +954,90 @@ public sealed partial class GustEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Engine_FinalFailSafe_ShortWrite_NamesControllerPortAndReason()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(3);
+        C("trio-1").SetWhyNot("no reply within 250 ms");
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (no reply within 250 ms)"));
+    }
+
+    [Fact]
+    public async Task Engine_FinalFailSafe_MissesAreGroupedByControllerAndReason()
+    {
+        var e = await Started(Manual(40));
+        C("quad-1").FailPort(1);
+        C("quad-1").FailPort(4);
+        C("trio-1").SetThrowOnWrite(true);
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 8 of 15 writes acknowledged; not acknowledged: "
+            + "quad-1 ports 1, 4 (no reason given); trio-1 ports 1, 2, 3, 4, 5 (error: device write threw)"));
+    }
+
+    [Fact]
+    public async Task Engine_FinalFailSafe_WriteStillRunningAtTheLimit_SaysSo()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").HangPort(2);
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 2 (not finished within 2 s)"));
+    }
+
+    [Fact]
+    public async Task Engine_Latch_ShortWrite_NamesIt()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(5);
+        C("trio-1").SetWhyNot("the write failed after 250 ms");
+
+        await e.LatchAllAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Latch: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 5 (the write failed after 250 ms)"));
+    }
+
+    [Fact]
+    public async Task Engine_ShortWrite_ReasonWithLineBreaks_StaysOnOneLine()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(3);
+        C("trio-1").SetWhyNot("first line.\r\nsecond line\nthird");
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (first line. second line third)"));
+    }
+
+    [Fact]
+    public async Task Engine_Reopen_ShortWrite_NamesIt()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(2);
+
+        await e.ReopenAsync("trio-1").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("INFO Controller trio-1 stuck; reopened on a fresh handle, 4 of 5 writes at 100% acknowledged; not acknowledged: trio-1 port 2 (no reason given)"));
+    }
+
+    [Fact]
     public async Task Engine_FullSpeedWriteNotAcknowledged_WrittenAgainNextTick()
     {
         _discovery.FailWrites("trio-1", true);
         var e = await Started(Manual(40));
         for (var p = 1; p <= 5; p++) C("trio-1").SetReportedOverride(p, 100); // the read-back alone would not ask for a rewrite
-        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged"));
+        Assert.Equal(1, LogCount("INFO Start: 10 of 15 writes at 100% acknowledged" + TrioMissed));
         await Tick(e); // t = 0: no temperatures, target still 100
         Assert.Equal(5, C("trio-1").Attempts.Count(w => w.Priority == RequestPriority.Fan && w.Percent == 100));
         Assert.DoesNotContain(C("quad-1").Attempts, w => w.Priority == RequestPriority.Fan); // acknowledged at start: not written again
 
         await e.OnResumeAsync().WaitAsync(Wait); // still not acknowledged
-        Assert.Equal(1, LogCount("INFO Resume: 10 of 15 writes at 100% acknowledged"));
+        Assert.Equal(1, LogCount("INFO Resume: 10 of 15 writes at 100% acknowledged" + TrioMissed));
         await Tick(e);
         Assert.Equal(10, C("trio-1").Attempts.Count(w => w.Priority == RequestPriority.Fan && w.Percent == 100));
         Assert.DoesNotContain(C("quad-1").Attempts, w => w.Priority == RequestPriority.Fan);

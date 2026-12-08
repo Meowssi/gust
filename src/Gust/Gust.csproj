@@ -9,6 +9,22 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>Gust</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!--
+      The elevated copy must not be steerable by per-user settings (update design): the .NET runtime comes only from the
+      machine-wide install, never from DOTNET_ROOT, and DOTNET_STARTUP_HOOKS loads nothing.
+    -->
+    <AppHostDotNetSearch>Global</AppHostDotNetSearch>
+    <StartupHookSupport>false</StartupHookSupport>
+  </PropertyGroup>
+
+  <!--
+    Debug builds only: -p:GustFault=start|hang|install breaks the build on purpose, to test that an update rolls back.
+    A Release build ignores the property.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <DefineConstants Condition="'$(GustFault)' == 'start'">$(DefineConstants);GUST_FAULT_START</DefineConstants>
+    <DefineConstants Condition="'$(GustFault)' == 'hang'">$(DefineConstants);GUST_FAULT_HANG</DefineConstants>
+    <DefineConstants Condition="'$(GustFault)' == 'install'">$(DefineConstants);GUST_FAULT_INSTALL</DefineConstants>
   </PropertyGroup>
 
   <!--
@@ -57,6 +73,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gust.Core\Gust.Core.csproj" />
+    <ProjectReference Include="..\Gust.Update\Gust.Update.csproj" />
   </ItemGroup>
 
   <ItemGroup>

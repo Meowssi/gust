@@ -1,5 +1,8 @@
 namespace Gust.Core.Devices;
 
+/// <summary>A speed write's outcome. <see cref="Why"/> says why it was not acknowledged: for the log only, nothing decides on it.</summary>
+public readonly record struct SpeedWrite(bool Acked, string? Why = null);
+
 /// <summary>One open controller. Every request goes through its device queue. There is no save method here.</summary>
 public interface IFanController : IDisposable
 {
@@ -10,6 +13,10 @@ public interface IFanController : IDisposable
 
     /// <summary>True only when the controller acked the write.</summary>
     Task<bool> SetSpeedAsync(int port, int percent, RequestPriority p, CancellationToken ct);
+
+    /// <summary>The same write as <see cref="SetSpeedAsync"/>, also saying why it was not acknowledged (null when unknown).</summary>
+    async Task<SpeedWrite> SetSpeedExplainedAsync(int port, int percent, RequestPriority p, CancellationToken ct) =>
+        new(await SetSpeedAsync(port, percent, p, ct).ConfigureAwait(false));
 
     /// <summary>Fire-and-forget: one lighting frame for the port, no reply awaited.</summary>
     void SubmitLighting(int port, ReadOnlySpan<Rgb> leds);
