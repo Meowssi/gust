@@ -1003,6 +1003,29 @@ public sealed partial class GustEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Engine_ShortWrite_ReasonWithLineBreaks_StaysOnOneLine()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(3);
+        C("trio-1").SetWhyNot("first line.\r\nsecond line\nthird");
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (first line. second line third)"));
+    }
+
+    [Fact]
+    public async Task Engine_Reopen_ShortWrite_NamesIt()
+    {
+        var e = await Started(Manual(40));
+        C("trio-1").FailPort(2);
+
+        await e.ReopenAsync("trio-1").WaitAsync(Wait);
+
+        Assert.Equal(1, LogCount("INFO Controller trio-1 stuck; reopened on a fresh handle, 4 of 5 writes at 100% acknowledged; not acknowledged: trio-1 port 2 (no reason given)"));
+    }
+
+    [Fact]
     public async Task Engine_FullSpeedWriteNotAcknowledged_WrittenAgainNextTick()
     {
         _discovery.FailWrites("trio-1", true);

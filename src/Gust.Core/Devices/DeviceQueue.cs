@@ -241,7 +241,7 @@ public sealed class DeviceQueue : IDisposable
             {
                 work.Node = null;
                 work.Registration.Unregister();
-                GiveUp(work, "not sent: dropped from the queue");
+                GiveUp(work, includeUrgent ? Closed : "not sent: dropped from the queue"); // only Dispose fails Urgent
             }
             _waiting[p].Clear();
         }

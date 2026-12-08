@@ -163,6 +163,37 @@ public class TtControllerTests
     }
 
     [Fact]
+    public async Task SetSpeedExplained_StillWaitingWhenClosed_SaysClosed()
+    {
+        var fake = new FakeHidTransport();
+        using var hold = new ManualResetEventSlim(false);
+        var first = fake.ScriptWrite(ok: true, hold: hold);
+        var c = Open(Quad, fake, sendInit: false);
+        var running = Explained(c);
+        Assert.True(first.Entered.Wait(2000));
+        var waiting = Explained(c);
+
+        var closing = Task.Run(c.Dispose);
+
+        Assert.Equal(new SpeedWrite(false, "not sent: the controller was closed"), await waiting);
+        hold.Set();
+        await closing;
+        await running;
+    }
+
+    [Fact]
+    public async Task SetSpeedExplained_CannotOpen()
+    {
+        var fake = new FakeHidTransport();
+        var opens = 0;
+        using var queue = new DeviceQueue(() => opens++ == 0 ? fake : throw new IOException("gone"), new FakeClock(), InLen);
+        using var c = new TtController(Quad, queue, sendInit: false);
+        queue.Reopen(); // the fresh handle cannot be opened
+
+        Assert.Equal(new SpeedWrite(false, "not sent: the controller could not be opened"), await Explained(c));
+    }
+
+    [Fact]
     public void TrioLighting_SendsThreeChunks()
     {
         var fake = new FakeHidTransport();

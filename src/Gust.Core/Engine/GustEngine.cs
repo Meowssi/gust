@@ -1498,11 +1498,14 @@ public sealed class GustEngine : IWatchdogTarget
     private static string Missed(List<FullSpeedResult> results)
     {
         var groups = results.Where(r => !r.Acked)
-            .GroupBy(r => (r.Key, Why: r.Why ?? "no reason given"))
+            .GroupBy(r => (r.Key, Why: OneLine(r.Why ?? "no reason given")))
             .Select(g => $"{g.Key.Key} {(g.Count() == 1 ? "port" : "ports")} {string.Join(", ", g.Select(r => r.Port))} ({g.Key.Why})")
             .ToList();
         return groups.Count == 0 ? "" : "; not acknowledged: " + string.Join("; ", groups);
     }
+
+    /// <summary>A reason can carry an exception's own line breaks; a log entry is one line.</summary>
+    private static string OneLine(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>A 100% write that was not acknowledged leaves its port due, so the next tick writes it again.</summary>
     private void MarkUnacknowledged(List<FullSpeedResult> results)
