@@ -235,8 +235,15 @@ internal sealed partial class CaseView : Grid
     {
         _selected.Clear();
         _selected.Add(fanKey);
-        _send(s => TrayCommands.PlaceFan(s, fanKey, slotId));
+        if (!_send(s => TrayCommands.PlaceFan(s, fanKey, slotId))) Refresh(force: true);
     }
+
+    /// <summary>
+    /// Sends a choice made in a list, once the list has closed (the service may need to ask first). When nothing was sent, the side
+    /// panel is rebuilt so the list shows what is really in use.
+    /// </summary>
+    private void SendOrPutBack(Func<State, IReadOnlyList<object>> build) =>
+        Dispatcher.BeginInvoke(() => { if (!_send(build)) Refresh(force: true); });
 
     private void ShowHint()
     {
@@ -292,7 +299,7 @@ internal sealed partial class CaseView : Grid
         {
             if (_updating || CasePicker.IsPutBack(e) || cases.SelectedItem is not ComboBoxItem { Tag: CasePicker.Choice it }) return;
             if (it.Id.Length == 0 || it.Id == CaseTemplates.DesignCaseId) return; // "Pick your case…", or the model already in use
-            _send(st => TrayCommands.Case(st, it.Id, it.Template, ""));
+            SendOrPutBack(st => TrayCommands.Case(st, it.Id, it.Template, ""));
         };
         _side.Children.Add(cases);
         var buildAi = new Button { Content = "Build my case with AI…", Style = Res("Preset"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
@@ -334,6 +341,7 @@ internal sealed partial class CaseView : Grid
             place.Click += (_, _) => _send(st => TrayCommands.PlaceAll(st));
             _side.Children.Add(place);
         }
+        AddFanHelp(s);
         AddNoRoomNote(s);
         var slotLabels = s.Case is { } c2 ? CaseSetupRules.SlotsOf(c2).ToDictionary(x => x.Id, x => x.Label, StringComparer.Ordinal) : [];
         foreach (var fan in _fans.OrderBy(f => f.Slot is null && !CaseFans.OnCard(f.Key) ? 0 : 1))
@@ -354,7 +362,7 @@ internal sealed partial class CaseView : Grid
             if (_updating || picker.SelectedIndex < 0) return;
             var face = faces[picker.SelectedIndex];
             ShowTheFront(); // "behind the radiator" is about to be somewhere else
-            _send(st => commands(st, face));
+            SendOrPutBack(st => commands(st, face));
         };
         return picker;
     }

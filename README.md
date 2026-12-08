@@ -72,6 +72,7 @@ A background service starts at boot and runs the fans. The tray app is the windo
 - Fans go to 100% at start and wake, when a temperature is missing or stale, when a controller stops answering or is unplugged, at an emergency temperature, and when the service stops, crashes or hangs.
 - Motherboard and graphics card fans are **never written** unless you hand them over, not even by a safety write. Once handed over, they get every safety rule.
 - Pumps never go below 70%. Other fans never go below 30%, or the fan's own higher minimum.
+- Gust asks before a click would undo your setup: a fan's place in the 3D case, the AI case model, or colours you gave one fan or group.
 - Handing a fan back asks first. If Gust restarted since you handed it over, restart the PC to be sure it follows its own curve again.
 
 ## Known limits
@@ -80,7 +81,7 @@ A background service starts at boot and runs the fans. The tray app is the windo
 - AIO coolant sensors that report over USB are not read.
 - Reading drive temperatures can keep a spinning hard drive awake.
 - In the 3D view, only the Lian Li O11 Vision layout was checked against the maker's figures.
-- No "which fan is this?" step yet.
+- No button that lights up a fan for you. In the 3D view, "Which fan is which?" explains how to find one by lighting it yourself (Thermaltake fans only).
 
 ## What Gust never does
 

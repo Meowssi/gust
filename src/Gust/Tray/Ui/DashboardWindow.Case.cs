@@ -20,6 +20,11 @@ internal sealed partial class DashboardWindow
     internal void OpenWizard()
     {
         if (_wizard is { } open) { open.Activate(); return; }
+#if GUST_AI
+        if (_state?.Case is { } setup && (setup.Slots.Count > 0 || setup.Design is not null)
+            && !Ask("You already have a case set up in 3D, with your fans in it. The setup steps can change that; Gust asks again before anything is removed.\n\nOpen setup?"))
+            return;
+#endif
         var wizard = new WizardWindow(SendIfState, Resources, OnWizardClosed) { Owner = this };
         _wizard = wizard;
         if (_state is { } s) wizard.OnState(s);
