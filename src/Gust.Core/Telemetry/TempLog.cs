@@ -8,8 +8,8 @@ namespace Gust.Core.Telemetry;
 public sealed record TempLogGroup(string Id, string Name, int Percent, int Rpm);
 
 /// <summary>
-/// One temperature-log row: the control temperatures (CPU package, GPU core), every reading the sensor library gave (not only the
-/// graph's 64), and every group's speed.
+/// One temperature-log row: the control temperatures (10 s averages of CPU package and GPU core), every reading the sensor library gave
+/// as a single read (not only the graph's 64), and every group's speed.
 /// </summary>
 public sealed record TempLogRow(DateTimeOffset Utc, double? CpuC, double? GpuC, IReadOnlyList<TemperatureReading> Readings, IReadOnlyList<TempLogGroup> Groups);
 
@@ -135,7 +135,7 @@ public sealed class TempLog
     /// <summary>The header row, and the column identity (keys and names) that decides when a new one is due.</summary>
     private static (string Text, string Columns) Header(TempLogRow row)
     {
-        var cells = new List<string> { "Time", "CPU (control) °C", "Graphics card (control) °C" };
+        var cells = new List<string> { "Time", "CPU 10 s average (control) °C", "Graphics card 10 s average (control) °C" };
         cells.AddRange(row.Readings.Select(r => $"{r.Name} °C"));
         foreach (var g in row.Groups)
         {

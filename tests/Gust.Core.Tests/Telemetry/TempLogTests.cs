@@ -32,7 +32,7 @@ public sealed class TempLogTests : IDisposable
         var lines = Lines("2026-12-06");
         Assert.Equal(
         [
-            "Time,CPU (control) °C,Graphics card (control) °C,CPU Package °C,Samsung SSD °C,Case fans %,Case fans rpm",
+            "Time,CPU 10 s average (control) °C,Graphics card 10 s average (control) °C,CPU Package °C,Samsung SSD °C,Case fans %,Case fans rpm",
             "2026-12-06 23:59:50,61.5,,61.5,41.3,70,1650",
         ], lines);
     }

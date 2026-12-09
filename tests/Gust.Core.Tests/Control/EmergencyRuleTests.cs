@@ -106,6 +106,38 @@ public class EmergencyRuleTests
     }
 
     [Fact]
+    public void Emergency_SpikySeries_OldManyTrips_NewOnce()
+    {
+        // Made up, shaped like the owner's CPU package log: a read every 2 s for 30 min, idle 45–70 °C, a single read of 90–99 every
+        // 40 s, and one minute steady at 92–96 °C (reads 600–629).
+        var clock = new Fakes.FakeClock();
+        var avg = new TemperatureAverage(clock, TimeSpan.FromSeconds(10));
+        var rule = new EmergencyRule();
+        bool oldActive = false, newActive = false;
+        int oldTrips = 0, newTrips = 0;
+        for (var i = 0; i < 900; i++)
+        {
+            double c = i is >= 600 and < 630 ? 92 + i % 5
+                : i % 20 == 10 ? 90 + i / 20 % 10
+                : 45 + i * 7 % 26;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            avg.Add(c);
+
+            var wasOld = oldActive; // v1's rule: one read trips at 90, one read below 80 clears
+            if (c >= 90) oldActive = true;
+            else if (oldActive && c < 80) oldActive = false;
+            if (oldActive && !wasOld) oldTrips++;
+
+            var wasNew = newActive;
+            newActive = rule.Update(avg.Value, null, c, null);
+            if (newActive && !wasNew) newTrips++;
+            if (i is >= 606 and < 630) Assert.True(newActive, $"read {i}: the steady minute must hold the emergency");
+        }
+        Assert.True(oldTrips > 20, $"old rule tripped {oldTrips} times");
+        Assert.Equal(1, newTrips);
+    }
+
+    [Fact]
     public void Emergency_NullAverage_NeitherTripsNorBlocksClearing()
     {
         var r = new EmergencyRule();
