@@ -1,20 +1,25 @@
 namespace Gust.Core.Control;
 
 /// <summary>
-/// Trips at CPU 90 or GPU 83 C; clears only when CPU is below 80 and GPU below 75. A missing (null) reading
-/// neither trips nor blocks clearing. A non-finite reading (NaN, infinity) counts as hot: it trips and blocks
-/// clearing, because NaN fails every comparison and would otherwise clear an active emergency.
+/// The emergency rule (steady-temps spec §2), every mode, not editable. Trips when the 10 s average reaches CPU 90 or GPU 83 °C, when
+/// one latest read reaches the backstop (CPU 100 or GPU 90 °C), or when a latest read is not a number. Clears only when no trip
+/// condition holds and the averages are below CPU 80 and GPU 75 °C. A missing (null) value neither trips nor blocks clearing. A
+/// non-finite latest read counts as hot: it trips and blocks clearing, because NaN fails every comparison and would otherwise clear an
+/// active emergency. Averages are always finite or null (<see cref="TemperatureAverage"/>).
 /// </summary>
 public sealed class EmergencyRule
 {
+    public const double TripCpu = 90, TripGpu = 83, ClearCpu = 80, ClearGpu = 75, BackstopCpu = 100, BackstopGpu = 90;
+
     public bool Active { get; private set; }
 
-    public bool Update(double? cpuC, double? gpuC)
+    public bool Update(double? cpuAverage, double? gpuAverage, double? cpuLatest, double? gpuLatest)
     {
-        cpuC = HotIfNotFinite(cpuC);
-        gpuC = HotIfNotFinite(gpuC);
-        if (cpuC >= 90 || gpuC >= 83) Active = true;
-        else if (Active && !(cpuC >= 80) && !(gpuC >= 75)) Active = false;
+        cpuLatest = HotIfNotFinite(cpuLatest);
+        gpuLatest = HotIfNotFinite(gpuLatest);
+        var trip = cpuAverage >= TripCpu || gpuAverage >= TripGpu || cpuLatest >= BackstopCpu || gpuLatest >= BackstopGpu;
+        if (trip) Active = true;
+        else if (Active && !(cpuAverage >= ClearCpu) && !(gpuAverage >= ClearGpu)) Active = false;
         return Active;
     }
 

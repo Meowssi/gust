@@ -1032,7 +1032,7 @@ public sealed class GustEngine : IWatchdogTarget
 
         var cpu = _temps?.CpuPackageC;
         var gpu = _temps?.GpuCoreC;
-        _emergency.Update(cpu, gpu);
+        _emergency.Update(cpu, gpu, cpu, gpu);
 
         // Each group's speed. An input is missing when it has had no finite reading since start or resume, or its last one is
         // older than 10 s; an Auto group with a missing input pushes nothing into its smoother and runs at 100%.
