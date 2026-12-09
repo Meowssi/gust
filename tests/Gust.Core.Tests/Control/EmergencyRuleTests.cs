@@ -138,11 +138,18 @@ public class EmergencyRuleTests
     }
 
     [Fact]
-    public void Emergency_NullAverage_NeitherTripsNorBlocksClearing()
+    public void Emergency_NullAverage_DoesNotTrip()
     {
+        Assert.False(new EmergencyRule().Update(null, null, null, null));
+    }
+
+    [Fact]
+    public void Emergency_NullCpuAverage_BlocksClearing()
+    {
+        // The CPU is always required: with no fresh CPU average (a hung sensor) the rule cannot know it cooled down.
         var r = new EmergencyRule();
-        Assert.False(r.Update(null, null, null, null));
         r.Update(95, 45, 95, 45);
-        Assert.False(r.Update(null, 45, null, 45));
+        Assert.True(r.Update(null, 45, 95, 45));
+        Assert.False(r.Update(79, 45, 79, 45));
     }
 }

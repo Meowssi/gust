@@ -1148,7 +1148,10 @@ public sealed class GustEngine : IWatchdogTarget
         {
             var modes = controlledTargets.Select(f => f.Group.Mode).Distinct().ToList();
             var modeText = modes.Count > 1 ? "Mixed" : modes[0] == FanMode.Auto ? "Auto" : "Manual";
-            logs.Add(new LogOp(LogKind.Info, TargetLine(SpeedPolicy.Reason(input, modeText), controlledTargets, _settings.Groups, cpu, gpu)));
+            // A value whose latest read failed is logged as n/a, not as its average, so the line shows which sensor failed.
+            var cpuShown = IsReading(_temps?.CpuPackageC) ? cpu : null;
+            var gpuShown = IsReading(_temps?.GpuCoreC) ? gpu : null;
+            logs.Add(new LogOp(LogKind.Info, TargetLine(SpeedPolicy.Reason(input, modeText), controlledTargets, _settings.Groups, cpuShown, gpuShown)));
         }
 
         // NotObeying for the lock-free heartbeat, as of this tick.

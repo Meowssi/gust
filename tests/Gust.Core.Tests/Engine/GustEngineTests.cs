@@ -233,8 +233,8 @@ public sealed partial class GustEngineTests : IDisposable
 
         await Second(e, null, null);
         AssertPorts(100, RequestPriority.Fan);
-        // The line shows the 10 s averages, which still hold the t = 0 reads; the reason names the fail-safe.
-        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU 61.0 °C, GPU 70.0 °C)"));
+        // A value whose latest read failed is shown as n/a, not as its 10 s average.
+        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU n/a, GPU n/a)"));
     }
 
     [Fact]
@@ -290,8 +290,8 @@ public sealed partial class GustEngineTests : IDisposable
 
         await SecondOptionalGpu(e, 60, double.NaN);
         AssertPorts(100, RequestPriority.Fan);
-        // The NaN read trips at once; the line shows the GPU's 10 s average of its finite reads.
-        Assert.Equal(1, LogCount("INFO Emergency: temperature too high 100% (CPU 60.0 °C, GPU 45.0 °C)"));
+        // The NaN read trips at once; a value whose latest read failed is shown as n/a, not as its average.
+        Assert.Equal(1, LogCount("INFO Emergency: temperature too high 100% (CPU 60.0 °C, GPU n/a)"));
         Assert.Equal(1, LogCount("ERROR Alarm: Emergency temperature: all fans 100%"));
         Assert.Contains("Emergency temperature: all fans 100%", e.BuildState().Alarms);
     }
@@ -718,8 +718,8 @@ public sealed partial class GustEngineTests : IDisposable
         await Second(e, 50, 45); // t = 4: the groups disagree; ctrl-1's smoother still holds the 89 from t = 2
         Assert.Equal(1, LogCount("INFO Mixed: Case fans 40%, Controller 1 89% (CPU 56.4 °C, GPU 62.2 °C)"));
 
-        await Second(e, 50, null); // a required GPU reading missing: the fail-safe; the averages are still shown
-        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU 55.3 °C, GPU 62.2 °C)"));
+        await Second(e, 50, null); // a required GPU reading missing: the fail-safe, and the GPU shown as n/a
+        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU 55.3 °C, GPU n/a)"));
     }
 
     [Fact]

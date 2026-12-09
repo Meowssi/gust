@@ -96,6 +96,22 @@ public sealed partial class GustEngineTests
     }
 
     [Fact]
+    public async Task Engine_HungWhileHot_ThenRecoversAt85_StaysAt100UntilBelow80()
+    {
+        var e = await Started(Manual(40));
+        Temps(e, 50, 45);
+        await Tick(e);
+        for (var t = 1; t <= 15; t++) await Second(e, 95, 60); // emergency
+        for (var t = 1; t <= 12; t++) await Second(e, temps: false); // hung: the averages empty out
+        for (var t = 1; t <= 45; t++) await Second(e, 85, 60); // back, in the 80-90 band, past the 30 s recovery
+        AssertPorts(100, RequestPriority.Fan);
+        Assert.Contains("Emergency temperature: all fans 100%", e.BuildState().Alarms);
+
+        for (var t = 1; t <= 11; t++) await Second(e, 70, 60); // below 80: clears
+        AssertPorts(40, RequestPriority.Fan);
+    }
+
+    [Fact]
     public async Task Engine_Resume_ForgetsHotWindow()
     {
         var e = await Started(Manual(40));
