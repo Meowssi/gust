@@ -149,6 +149,7 @@ public sealed class GustEngine : IWatchdogTarget
     private readonly HashSet<(string Key, int Port)> _leftAloneSpun = [];     // left-alone fans that have shown RPM (display only)
     private readonly HashSet<(string Key, int Port)> _otherWriter = [];       // controlled non-USB fans whose reading differs from the target
     private readonly TemperatureAverage _cpuAvg, _gpuAvg; // 10 s averages: shown, group inputs, emergency rule (steady-temps spec)
+    private readonly Dictionary<string, TemperatureAverage> _readingAvgs = new(StringComparer.Ordinal); // each reading's 10 s average, by key (shown only)
     private Dictionary<string, int> _groupSpeeds = new(StringComparer.Ordinal); // as of the last tick
     private HashSet<string> _groupInputMissing = new(StringComparer.Ordinal);   // Auto groups whose input was missing at the last tick
     private List<(string Id, string Name)> _groupInputAlarms = [];               // ...of those, the ones with a present controlled fan
@@ -454,7 +455,11 @@ public sealed class GustEngine : IWatchdogTarget
             _temps = s;
             _readingsAt = now;
             foreach (var r in s.Readings ?? [])
+            {
                 if (r.C is not null) _readingSeries.Column(r.Key, r.Name); // a column once it has read; at most 64
+                if (!_readingAvgs.TryGetValue(r.Key, out var avg)) _readingAvgs[r.Key] = avg = new TemperatureAverage(_clock, GroupInputStaleAfter);
+                avg.Add(r.C);
+            }
             _cpuAvg.Add(s.CpuPackageC);
             _gpuAvg.Add(s.GpuCoreC);
             _monitor.ReportTemperatures(s.CpuPackageC, s.GpuCoreC, s.GpuRequired);
@@ -833,7 +838,7 @@ public sealed class GustEngine : IWatchdogTarget
     /// <summary>Under _lock. Every reading column with its fresh value (null when none), in column order.</summary>
     private List<ReadingState> ReadingStatesLocked()
     {
-        var values = ReadingValuesLocked(_clock.Now);
+        var values = ReadingValuesLocked();
         return [.. _readingSeries.Items.Select((r, i) => new ReadingState(r.Key, r.Name, values[i]))];
     }
 
@@ -897,10 +902,10 @@ public sealed class GustEngine : IWatchdogTarget
     }
 
     /// <summary>
-    /// Under _lock. One history sample: CPU and GPU, every reading column's fresh value (a reading older than 10 s is none), and each
-    /// group's average rpm (<see cref="GroupAverages"/>) and speed, by group column.
+    /// Under _lock. One history sample: CPU and GPU (10 s averages), every reading column's 10 s average (none when it has no read at
+    /// most 10 s old), and each group's average rpm (<see cref="GroupAverages"/>) and speed, by group column.
     /// </summary>
-    private HistorySample HistorySampleLocked(double? cpu, double? gpu, TimeSpan now)
+    private HistorySample HistorySampleLocked(double? cpu, double? gpu)
     {
         var state = BuildState();
         var rpm = GroupAverages.From(state);
@@ -913,16 +918,16 @@ public sealed class GustEngine : IWatchdogTarget
                 groupRpm[col] = rpm.GetValueOrDefault(g.Id);
                 groupPercent[col] = g.TargetPercent;
             }
-        return new HistorySample(_clock.UtcNow, cpu, gpu, groupRpm, ReadingValuesLocked(now), groupPercent);
+        return new HistorySample(_clock.UtcNow, cpu, gpu, groupRpm, ReadingValuesLocked(), groupPercent);
     }
 
-    /// <summary>Under _lock. One value per reading column: the latest snapshot's, when it is at most 10 s old.</summary>
-    private double?[] ReadingValuesLocked(TimeSpan now)
+    /// <summary>Under _lock. One value per reading column: its 10 s average (none when it has no finite read at most 10 s old).</summary>
+    private double?[] ReadingValuesLocked()
     {
-        var values = new double?[_readingSeries.Items.Count];
-        if (_readingsAt is not { } at || now - at > GroupInputStaleAfter) return values;
-        foreach (var r in _temps?.Readings ?? [])
-            if (_readingSeries.Find(r.Key) is { } col) values[col] = Finite(r.C);
+        var items = _readingSeries.Items;
+        var values = new double?[items.Count];
+        for (var i = 0; i < items.Count; i++)
+            values[i] = _readingAvgs.TryGetValue(items[i].Key, out var avg) ? avg.Value : null;
         return values;
     }
 
@@ -1156,7 +1161,7 @@ public sealed class GustEngine : IWatchdogTarget
         if (_lastHistory is not { } h || now - h >= HistoryEvery)
         {
             _lastHistory = now;
-            _history.Add(HistorySampleLocked(Finite(cpu), Finite(gpu), now));
+            _history.Add(HistorySampleLocked(cpu, gpu));
         }
         return writes;
     }
@@ -1523,6 +1528,7 @@ public sealed class GustEngine : IWatchdogTarget
         _temps = null;
         _cpuAvg.Reset();
         _gpuAvg.Reset();
+        _readingAvgs.Clear();
         _lastFanRead = null;
     }
 
