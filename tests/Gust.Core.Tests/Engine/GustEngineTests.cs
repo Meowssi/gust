@@ -208,16 +208,17 @@ public sealed partial class GustEngineTests : IDisposable
         await Tick(e);
         AssertPorts(84, RequestPriority.Fan); // 70 C on (50,50)-(80,100) is 83.3, rounded up
 
-        await Second(e, 75, 60); // CPU now hotter: 91.7 -> 92, a rise applies at once
+        // The curve reads the 10 s averages: CPU hotter once its average passes the GPU's.
+        for (var t = 1; t <= 11; t++) await Second(e, 75, 60); // t = 11: CPU average 75 → 91.7 -> 92
         AssertPorts(92, RequestPriority.Fan);
 
-        for (var t = 2; t <= 11; t++) await Second(e, 60, 70); // a drop waits out the 10 s window
+        for (var t = 12; t <= 21; t++) await Second(e, 60, 70); // a drop waits out the 10 s window
         AssertPorts(92, RequestPriority.Fan);
-        Assert.Equal(45, TotalWrites());
+        Assert.DoesNotContain(_discovery.Opened.SelectMany(c => c.Writes),
+            w => w.Priority == RequestPriority.Fan && Elapsed(w) is > 11 and <= 21 && w.Percent < 92);
 
-        await Second(e, 60, 70); // t = 12: the 92 sample is now older than 10 s
+        for (var t = 22; t <= 32; t++) await Second(e, 60, 70); // both averages back: GPU 70 → 84
         AssertPorts(84, RequestPriority.Fan);
-        Assert.Equal(60, TotalWrites());
     }
 
     [Fact]
@@ -232,7 +233,8 @@ public sealed partial class GustEngineTests : IDisposable
 
         await Second(e, null, null);
         AssertPorts(100, RequestPriority.Fan);
-        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU n/a, GPU n/a)"));
+        // The line shows the 10 s averages, which still hold the t = 0 reads; the reason names the fail-safe.
+        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU 61.0 °C, GPU 70.0 °C)"));
     }
 
     [Fact]
@@ -288,7 +290,8 @@ public sealed partial class GustEngineTests : IDisposable
 
         await SecondOptionalGpu(e, 60, double.NaN);
         AssertPorts(100, RequestPriority.Fan);
-        Assert.Equal(1, LogCount("INFO Emergency: temperature too high 100% (CPU 60.0 °C, GPU n/a)"));
+        // The NaN read trips at once; the line shows the GPU's 10 s average of its finite reads.
+        Assert.Equal(1, LogCount("INFO Emergency: temperature too high 100% (CPU 60.0 °C, GPU 45.0 °C)"));
         Assert.Equal(1, LogCount("ERROR Alarm: Emergency temperature: all fans 100%"));
         Assert.Contains("Emergency temperature: all fans 100%", e.BuildState().Alarms);
     }
@@ -355,20 +358,21 @@ public sealed partial class GustEngineTests : IDisposable
         await Tick(e);
         AssertPorts(40, RequestPriority.Fan);
 
-        await Second(e, 90, 60); // trip
+        // The rule reads the 10 s averages (one read a second here), so each phase is held for 11 s.
+        for (var t = 1; t <= 11; t++) await Second(e, 90, 60); // trip once the average is 90
         AssertPorts(100, RequestPriority.Fan);
         Assert.Equal(1, LogCount("ERROR Alarm: Emergency temperature: all fans 100%"));
 
-        await Second(e, 85, 60); // not below 80 yet: holds
-        await Second(e, 79, 75); // GPU not below 75: holds
+        for (var t = 1; t <= 11; t++) await Second(e, 85, 75); // CPU not below 80 yet: holds (GPU average climbs to 75)
+        for (var t = 1; t <= 11; t++) await Second(e, 79, 75); // CPU below 80, GPU not below 75: holds
         AssertPorts(100, RequestPriority.Fan);
         Assert.Equal(45, TotalWrites());
 
-        await Second(e, 79, 74); // clear
+        await Second(e, 79, 74); // GPU average 74.9: clear
         AssertPorts(40, RequestPriority.Fan);
         Assert.Equal(1, LogCount("INFO Alarm cleared: Emergency temperature: all fans 100%"));
 
-        await Second(e, 60, 83); // GPU trips on its own
+        await Second(e, 60, 90); // GPU trips on its own (one read at the backstop)
         AssertPorts(100, RequestPriority.Fan);
     }
 
@@ -702,19 +706,20 @@ public sealed partial class GustEngineTests : IDisposable
         await Second(e, 61, 70); // t = 1: no change, no line
         Assert.Equal(1, LogCount("INFO Auto 84% (CPU 61.0 °C, GPU 70.0 °C)"));
 
-        await Second(e, 61, 80); // t = 2
-        Assert.Equal(1, LogCount("INFO Auto 100% (CPU 61.0 °C, GPU 80.0 °C)"));
+        // The line carries the 10 s averages (what control used), not the latest read.
+        await Second(e, 61, 80); // t = 2: GPU (70 + 70 + 80) / 3 = 73.3 → 89%
+        Assert.Equal(1, LogCount("INFO Auto 89% (CPU 61.0 °C, GPU 73.3 °C)"));
 
         e.Apply(new SetMode(MessageCodec.ProtocolVersion, FanMode.Manual));
-        await Second(e, 50, 45); // t = 3: one entry per group that has fans
-        Assert.Equal(1, LogCount("INFO Manual: Case fans 40%, Controller 1 70% (CPU 50.0 °C, GPU 45.0 °C)"));
+        await Second(e, 49, 46); // t = 3: one entry per group that has fans
+        Assert.Equal(1, LogCount("INFO Manual: Case fans 40%, Controller 1 70% (CPU 58.0 °C, GPU 66.5 °C)"));
 
         e.Apply(new SetGroupMode(MessageCodec.ProtocolVersion, "ctrl-1", FanMode.Auto));
-        await Second(e, 50, 45); // t = 4: the groups disagree; ctrl-1's smoother still holds the 100 from t = 2
-        Assert.Equal(1, LogCount("INFO Mixed: Case fans 40%, Controller 1 100% (CPU 50.0 °C, GPU 45.0 °C)"));
+        await Second(e, 50, 45); // t = 4: the groups disagree; ctrl-1's smoother still holds the 89 from t = 2
+        Assert.Equal(1, LogCount("INFO Mixed: Case fans 40%, Controller 1 89% (CPU 56.4 °C, GPU 62.2 °C)"));
 
-        await Second(e, 50, null); // a required GPU reading missing
-        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU 50.0 °C, GPU n/a)"));
+        await Second(e, 50, null); // a required GPU reading missing: the fail-safe; the averages are still shown
+        Assert.Equal(1, LogCount("INFO Fail-safe: temperatures not fresh 100% (CPU 55.3 °C, GPU 62.2 °C)"));
     }
 
     [Fact]
@@ -844,8 +849,8 @@ public sealed partial class GustEngineTests : IDisposable
         Temps(e);
         await Tick(e); // t = 0
         C("trio-1").SetThrowOnWrite(true);
-        _clock.Advance(S(1)); // t = 1: emergency, and a write that throws
-        Temps(e, 95, 60);
+        _clock.Advance(S(1)); // t = 1: emergency (one read at the backstop), and a write that throws
+        Temps(e, 100, 60);
         var ex = await Assert.ThrowsAsync<IOException>(() => e.TickAsync().WaitAsync(Wait));
         Assert.Equal("device write threw", ex.Message);
         Assert.Equal(1, LogCount("ERROR Alarm: Emergency temperature: all fans 100%"));
@@ -926,13 +931,13 @@ public sealed partial class GustEngineTests : IDisposable
         Task tick, latch, final;
         using (StallLog(_log))
         {
-            _clock.Advance(S(1)); // t = 1: emergency
-            Temps(e, 95, 60);
+            _clock.Advance(S(1)); // t = 1: emergency (one read at the backstop)
+            Temps(e, 100, 60);
             tick = Task.Run(() => e.TickAsync());
             WaitFor(() => Keys.All(k => Enumerable.Range(1, 5).All(p => C(k).LastWrite(p) is { Percent: 100, Priority: RequestPriority.Fan })),
                 "the emergency writes, before the tick's log lines");
             await Task.Run(() => e.BuildState()).WaitAsync(S(3)); // the tick waits on the log without holding the lock
-            await Task.Run(() => Temps(e, 95, 60)).WaitAsync(S(3));
+            await Task.Run(() => Temps(e, 100, 60)).WaitAsync(S(3));
             Assert.False(tick.IsCompleted);
 
             _clock.Advance(S(1)); // t = 2
@@ -1151,8 +1156,8 @@ public sealed partial class GustEngineTests : IDisposable
         Task tick;
         using (StallLog(_log))
         {
-            _clock.Advance(S(1)); // t = 5: re-enumeration, and emergency
-            Temps(e, 95, 60);
+            _clock.Advance(S(1)); // t = 5: re-enumeration, and emergency (one read at the backstop)
+            Temps(e, 100, 60);
             tick = Task.Run(() => e.TickAsync());
             WaitFor(() => new[] { "quad-1", "quad-2" }.All(k => Enumerable.Range(1, 5).All(p => C(k).LastWrite(p) is { Percent: 100, Priority: RequestPriority.Fan })),
                 "the emergency writes at a re-enumeration tick, before its log lines");

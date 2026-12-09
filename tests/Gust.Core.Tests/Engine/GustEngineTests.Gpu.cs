@@ -29,7 +29,7 @@ public sealed partial class GustEngineTests
     public async Task Gpu_LeftAlone_NeverWritten_NotEvenByFinal()
     {
         var (e, card) = await GpuStarted(Manual(40));
-        for (var t = 1; t <= 3; t++) await Second(e, gpu: 85);  // an emergency too
+        for (var t = 1; t <= 3; t++) await Second(e, gpu: 90);  // an emergency too (GPU backstop)
         await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
         Assert.Empty(card.Writes);
         Assert.Equal(0, card.ReleaseAttempts);
