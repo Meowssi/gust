@@ -67,6 +67,24 @@ public sealed partial class GustEngineTests
     }
 
     [Fact]
+    public async Task Engine_BackstopTrip_ThenSteady99_NeverDrops()
+    {
+        // Real cadence: a read every 2 s, a control tick every 1 s.
+        var e = await Started(Manual(40));
+        Temps(e, 50, 45);
+        await Tick(e);
+        for (var t = 1; t <= 12; t++) await Second(e, temps: t % 2 == 0, cpu: 50);
+        await Second(e, 100, 45); // t = 13: one read at the backstop
+        AssertPorts(100, RequestPriority.Fan);
+        for (var t = 14; t <= 40; t++)
+        {
+            await Second(e, temps: t % 2 == 1, cpu: 99);
+            AssertPorts(100, RequestPriority.Fan);
+        }
+        Assert.Equal(1, LogCount(EmergencyAlarm));
+    }
+
+    [Fact]
     public async Task Engine_Auto_UsesAverage()
     {
         var e = await Started(Auto());

@@ -71,6 +71,27 @@ public class EmergencyRuleTests
     }
 
     [Fact]
+    public void Emergency_BackstopTrip_HoldsWhileLatestStaysHot()
+    {
+        // One read of 100 trips with a cool average; the next read of 99 must not clear it just because the average is still low.
+        var r = new EmergencyRule();
+        Assert.True(r.Update(57, 45, 100, 45));
+        Assert.True(r.Update(64.6, 45, 99, 45));
+        Assert.True(r.Update(70, 45, 80, 45));
+        Assert.False(r.Update(70, 45, 79, 45));
+    }
+
+    [Fact]
+    public void Emergency_GpuBackstopTrip_HoldsWhileLatestStaysHot()
+    {
+        var r = new EmergencyRule();
+        Assert.True(r.Update(50, 60, 50, 90));
+        Assert.True(r.Update(50, 65, 50, 89));
+        Assert.True(r.Update(50, 70, 50, 75));
+        Assert.False(r.Update(50, 70, 50, 74));
+    }
+
+    [Fact]
     public void Emergency_NaNLatest_TripsAndBlocksClear()
     {
         var r = new EmergencyRule();
