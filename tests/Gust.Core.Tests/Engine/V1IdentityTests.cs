@@ -121,11 +121,16 @@ public sealed class V1IdentityTests : IDisposable
         AssertPorts(75, RequestPriority.Fan);
         Assert.Equal(30, TotalWrites());
 
-        await Second(e, 40, 45); // t = 11
-        AssertPorts(50, RequestPriority.Fan);
+        // The curve reads the 10 s average (steady-temps): at t = 1 it was (65 + 40) / 2 = 52.5 → 55, from t = 2 at or below 50 → 50.
+        await Second(e, 40, 45); // t = 11: the 75 from t = 0 is older than 10 s; the 55 from t = 1 is held
+        AssertPorts(55, RequestPriority.Fan);
         Assert.Equal(45, TotalWrites());
+
+        await Second(e, 40, 45); // t = 12
+        AssertPorts(50, RequestPriority.Fan);
+        Assert.Equal(60, TotalWrites());
         foreach (var c in _discovery.Opened)
-            Assert.All(c.Writes.Where(w => w.Percent == 50), w => Assert.Equal(11, (int)(w.At - _t0).TotalSeconds));
+            Assert.All(c.Writes.Where(w => w.Percent == 50), w => Assert.Equal(12, (int)(w.At - _t0).TotalSeconds));
     }
 
     [Fact]

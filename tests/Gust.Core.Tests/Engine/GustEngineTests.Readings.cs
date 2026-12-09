@@ -22,7 +22,7 @@ public sealed partial class GustEngineTests
         Assert.Equal(["lhm|a"], readings.Select(r => r.Key));
         Assert.Equal([40.0], samples[^1].Readings!.ToArray());
 
-        _clock.Advance(S(10));
+        _clock.Advance(S(11)); // the t = 0 reads have left the 10 s average
         TempsWith(e, R("b", 30), R("a", 41));
         await Tick(e);
         (samples, readings, _) = e.GetHistoryWithColumns();
@@ -99,5 +99,18 @@ public sealed partial class GustEngineTests
         Assert.Null(row.CpuC);
         Assert.Null(row.Readings.Single().C);
         Assert.Equal("lhm|a", row.Readings.Single().Key); // the column stays, empty
+    }
+
+    [Fact]
+    public async Task Readings_StateAndHistory_AreAverages_LogRowRaw()
+    {
+        var e = await Started(GustSettings.Default);
+        TempsWith(e, R("a", 40));
+        _clock.Advance(S(2));
+        TempsWith(e, R("a", 50));
+        await Tick(e);
+        Assert.Equal(45.0, e.BuildState().Readings.Single().C);
+        Assert.Equal([45.0], e.GetHistoryWithColumns().Samples[^1].Readings!.ToArray());
+        Assert.Equal(50.0, e.LogRow().Readings.Single().C); // the CSV keeps single reads
     }
 }

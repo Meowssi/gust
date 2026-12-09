@@ -281,7 +281,8 @@ public sealed partial class GustEngineTests
 
         for (var t = 1; t <= 10; t++) await Second(e, 60, 45);
         AssertPorts(100, RequestPriority.Urgent, "quad-1", "trio-1"); // the 100 from t = 0 is held for 10 s
-        await Second(e, 60, 45); // t = 11
+        // The CPU average falls over 10 s (85 leaves it at t = 11), then the smoother holds each step for 10 s more.
+        for (var t = 11; t <= 21; t++) await Second(e, 60, 45);
         AssertPorts(67, RequestPriority.Fan, "quad-1", "trio-1");
         Assert.All(C("quad-2").Writes.Where(w => w.Priority == RequestPriority.Fan), w => Assert.Equal(50, w.Percent));
     }
@@ -292,10 +293,10 @@ public sealed partial class GustEngineTests
         var e = await Started(Manual(40, new() { ["quad-2"] = 70 }));
         Temps(e, 60, 45);
         await Tick(e);
-        await Second(e, 91, 45);
+        await Second(e, 100, 45); // one read at the backstop
         AssertPorts(100, RequestPriority.Fan);
 
-        await Second(e, 79, 45);
+        await Second(e, 79, 45); // average (60 + 100 + 79) / 3 = 79.7: clear
         AssertPorts(40, RequestPriority.Fan, "quad-1", "trio-1");
         AssertPorts(70, RequestPriority.Fan, "quad-2");
     }

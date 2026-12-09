@@ -76,7 +76,7 @@ public sealed partial class GustEngineTests
     {
         var (e, chip) = await BoardStarted(Manual(40) with { HandedOver = [Mb1] });
         e.Apply(new SetHandedOver(Pv, Mb1, false));
-        await Second(e, cpu: 95);                            // emergency: every controlled fan to 100%
+        await Second(e, cpu: 100);                           // emergency (one read at the backstop): every controlled fan to 100%
 
         Assert.Equal(0, chip.ReleaseAttempts);
         Assert.Equal((100, RequestPriority.Fan), (chip.LastWrite(1)!.Value.Percent, chip.LastWrite(1)!.Value.Priority));
