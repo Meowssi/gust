@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Management;
-using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
 using Gust.Core.Devices;
@@ -483,8 +482,9 @@ internal static class Installer
             ShellShortcut.Write(path, InstalledExe, InstallDir, "Open the Gust fan and lighting window");
             log.Info($"Added Gust to the Start menu ({path})");
         }
-        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
+            // Every error: the shortcut is a convenience, and an update must never be undone over it.
             log.Error($"Could not add Gust to the Start menu ({path}): {ex.Message}; carrying on");
         }
     }
