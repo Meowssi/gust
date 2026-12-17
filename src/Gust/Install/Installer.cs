@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
 using Gust.Core.Devices;
@@ -24,10 +25,11 @@ namespace Gust.Install;
 /// <para>
 /// First install: secure the data folder, register the event-log source, copy the exe to Program Files,
 /// PawnIO via winget if missing, save 100% once per controller, disable Thermaltake's startup task, register
-/// and start the service, add the logon entry, start the tray. Update (the service exists): trays told to
+/// and start the service, add the logon entry and the Start menu entry, start the tray. Update (the service exists): trays told to
 /// exit, then ended; service stopped (fans 100%); exe replaced; controllers not yet saved are saved; service
 /// recovery re-applied (every time); service started; logon entry added only when the first install never
-/// finished (<c>firstInstallComplete</c> missing; then recorded), so "Start with Windows" turned off stays off; tray started. A failed <c>sc</c> command stops the install with exit code 1.
+/// finished (<c>firstInstallComplete</c> missing; then recorded), so "Start with Windows" turned off stays off; Start menu entry
+/// written (every time); tray started. A failed <c>sc</c> command stops the install with exit code 1.
 /// </para>
 /// <para>
 /// The controller save (<c>32 53</c>) happens only through <see cref="TtController.SaveAllAt100Async"/>, and
@@ -107,6 +109,7 @@ internal static class Installer
         log.Info("Registered the Gust service (starts at boot, restarts after a failure)");
         if (!service.Start()) return Stop(log, "starting the service failed");
         SetRunValue(log);
+        AddStartMenuShortcut(log);
         StartTray(log);
         RecordFirstInstallComplete(log);
         return Done(log, "Gust is installed", notSaved);
@@ -144,6 +147,7 @@ internal static class Installer
         if (!service.ConfigureRecovery()) return RestartAfterFailure(log, service, "setting the service's restart-on-failure failed");
         if (!service.Start()) return RestartAfterFailure(log, service, "starting the service failed");
         var repaired = RepairRunValue(log);
+        AddStartMenuShortcut(log);
         StartTray(log);
         if (repaired) RecordFirstInstallComplete(log); // this update finished the first install
         return Done(log, "Gust is updated", notSaved);
@@ -463,6 +467,47 @@ internal static class Installer
         }
     }
 
+    private static string StartMenuShortcutPath =>
+        ShellShortcut.StartMenuPath(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms));
+
+    /// <summary>
+    /// The all-users Start menu entry "Gust", pointing at the installed exe, so a closed tray can be opened again by
+    /// searching for Gust. Written on every install and update (it has no setting of its own). A failure is logged; the
+    /// install carries on.
+    /// </summary>
+    private static void AddStartMenuShortcut(InstallLog log)
+    {
+        var path = StartMenuShortcutPath;
+        try
+        {
+            ShellShortcut.Write(path, InstalledExe, InstallDir, "Open the Gust fan and lighting window");
+            log.Info($"Added Gust to the Start menu ({path})");
+        }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException)
+        {
+            log.Error($"Could not add Gust to the Start menu ({path}): {ex.Message}; carrying on");
+        }
+    }
+
+    private static void RemoveStartMenuShortcut(InstallLog log)
+    {
+        var path = StartMenuShortcutPath;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                log.Info("No Start menu entry to remove");
+                return;
+            }
+            File.Delete(path);
+            log.Info("Removed Gust from the Start menu");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Error($"Could not remove the Start menu entry ({path}): {ex.Message}; carrying on");
+        }
+    }
+
     /// <summary>Starts the tray without admin rights: explorer.exe hands the program to the user's own desktop session.</summary>
     internal static void StartTray(InstallLog log)
     {
@@ -492,6 +537,7 @@ internal static class Installer
 
         UpdateTask.Delete(log);
         RemoveRunValue(log);
+        RemoveStartMenuShortcut(log);
         ReenableThermaltakeTask(log);
         EndTrays(log, TimeSpan.Zero);
         DeleteInstallDirDetached(log);
