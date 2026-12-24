@@ -320,8 +320,10 @@ internal sealed class CurveEditor : FrameworkElement
             case Key.Insert when _points.Count < MaxPoints:
                 // Halfway to the next point, or to the end of the graph after the last one.
                 var next = _picked + 1 < _points.Count ? _points[_picked + 1] : new CurvePoint((int)MaxT, p.SpeedPercent);
-                var t = (p.TempC + next.TempC) / 2;
-                if (t <= p.TempC) break; // no room between them
+                var from = Math.Max(p.TempC + 1, (int)MinT);
+                var to = _picked + 1 < _points.Count ? Math.Min(next.TempC - 1, (int)MaxT) : (int)MaxT;
+                if (from > to) break; // no room between them inside the graph
+                var t = Math.Clamp((p.TempC + next.TempC) / 2, from, to);
                 _points.Insert(++_picked, new CurvePoint(t, (p.SpeedPercent + next.SpeedPercent) / 2));
                 Edited?.Invoke();
                 break;

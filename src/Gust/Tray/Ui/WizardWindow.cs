@@ -59,7 +59,8 @@ internal sealed partial class WizardWindow : Window
     private CaseMatch? _match;
     private readonly HashSet<string> _pumps = new(StringComparer.Ordinal);
     private readonly HashSet<string> _seenHeaders = new(StringComparer.Ordinal); // the headers Gust has made its pump guess for
-    private readonly HashSet<string> _movedHeaders = new(StringComparer.Ordinal); // the headers a switch on the Pumps step has moved
+    private readonly HashSet<string> _movedHeaders = new(StringComparer.Ordinal); // the headers the Pumps step has sent a move for
+    private readonly HashSet<string> _switched = new(StringComparer.Ordinal); // the headers whose switch the user pressed: never guessed again
     private string _pasted = ""; // the list last read
     private string _draft = "";  // what is in the box, kept when the step is left
 
@@ -135,6 +136,7 @@ internal sealed partial class WizardWindow : Window
                 _stepText.SetResourceReference(TextBlock.ForegroundProperty, "Hot");
                 return;
             }
+            if (Steps[Step].Kind == Kind.Pumps) _movedHeaders.UnionWith(_pumps);
             if (Step == StepNames.Length - 1) Close(); else ShowStep(Step + 1);
         };
         _skip.Click += (_, _) => Close();
@@ -225,7 +227,9 @@ internal sealed partial class WizardWindow : Window
         read.Click += (_, _) =>
         {
             _pasted = box.Text;
-            _seenHeaders.Clear(); // a new list can change which headers look like pumps
+            // The guesses are made again; what the user switched stays.
+            _pumps.RemoveWhere(k => !_switched.Contains(k));
+            _seenHeaders.RemoveWhere(k => !_switched.Contains(k)); // a new list can change which headers look like pumps
             _parts = PartListParser.Parse(_pasted);
             _match = _parts.Case is { } c ? CaseFinder.Match(c.Name) : null;
             ShowResult(result);
@@ -304,6 +308,7 @@ internal sealed partial class WizardWindow : Window
                     return;
                 }
                 _movedHeaders.Add(key);
+                _switched.Add(key);
                 if (on) _pumps.Add(key); else _pumps.Remove(key);
             };
             p.Children.Add(box);

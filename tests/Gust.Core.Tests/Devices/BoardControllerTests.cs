@@ -285,60 +285,6 @@ public sealed class BoardControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Timeout_UrgentRepeatedLater_OnePerFanStays()
-    {
-        _chip.Headers.Add(new BoardHeader(2, "Case", 800, true, 50, 0));
-        _chip.Block = new ManualResetEventSlim(false);
-        var hang = _c.ReadFanAsync(1, RequestPriority.Fan, default);
-        Assert.True(_chip.Entered.Wait(2000));
-        // One after the other, as the watchdog does: each caller has given up before the next write comes.
-        for (var i = 0; i < 3; i++)
-            foreach (var ok in await Task.WhenAll(Set(1, 100, RequestPriority.Urgent), Set(2, 100, RequestPriority.Urgent))) Assert.False(ok);
-        _chip.Block.Set();
-        await hang;
-        Assert.True(await Set(1, 60));
-        Assert.Equal(1, _chip.Count("SetSoftware(1,100)"));
-        Assert.Equal(1, _chip.Count("SetSoftware(2,100)"));
-    }
-
-    [Theory]
-    [InlineData(false)] // the second write comes after the first caller gave up
-    [InlineData(true)]  // or while it still waits
-    public async Task Timeout_UrgentReplaced_ReplacementCancelled_StillLands(bool overlap)
-    {
-        _chip.Block = new ManualResetEventSlim(false);
-        var hang = _c.ReadFanAsync(1, RequestPriority.Fan, default);
-        Assert.True(_chip.Entered.Wait(2000));
-        using var cts = new CancellationTokenSource();
-        var first = Set(1, 100, RequestPriority.Urgent);
-        if (!overlap) Assert.False(await first);
-        else await Task.Delay(300);
-        var second = _c.SetSpeedAsync(1, 100, RequestPriority.Urgent, cts.Token);
-        Assert.False(await first);
-        cts.Cancel();
-        Assert.False(await second);
-        _chip.Block.Set();
-        await hang;
-        Assert.True(await Set(1, 60));
-        Assert.Equal(1, _chip.Count("SetSoftware(1,100)"));
-    }
-
-    [Fact]
-    public async Task Timeout_UrgentRepeated_OnePerFanStays()
-    {
-        _chip.Block = new ManualResetEventSlim(false);
-        var hang = _c.ReadFanAsync(1, RequestPriority.Fan, default);
-        Assert.True(_chip.Entered.Wait(2000));
-        // The watchdog repeats its 100% while the chip hangs: every caller gives up, the last write still lands.
-        var tries = Enumerable.Range(0, 4).Select(_ => Set(1, 100, RequestPriority.Urgent)).ToList();
-        foreach (var t in tries) Assert.False(await t);
-        _chip.Block.Set();
-        await hang;
-        Assert.True(await Set(1, 60));
-        Assert.Equal(1, _chip.Count("SetSoftware(1,100)"));
-    }
-
-    [Fact]
     public async Task Urgent_DropsQueuedFanWritesSamePort()
     {
         _chip.Block = new ManualResetEventSlim(false);
