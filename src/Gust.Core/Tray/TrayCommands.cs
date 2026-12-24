@@ -43,16 +43,6 @@ public static class TrayCommands
         yield return new SetGroupMode(V, g.Id, FanMode.Auto);
     }
 
-    /// <summary>
-    /// The commands that bring a group in line with the current choice before a fan joins it: a graphics card group nothing ran in may
-    /// still hold its first settings. Nothing for a pump group, or while the speeds come from an older Gust.
-    /// </summary>
-    private static IEnumerable<object> InLine(State current, GroupState? g) =>
-        g is { Kind: not GroupKind.Pump } && !current.MaxNow && SpeedChoices.Current(current) is { } choice && !SpeedChoices.Has(g, choice) ? GroupSpeed(g, choice) : [];
-
-    private static GroupState? GroupOf(State current, string fanKey) =>
-        current.Groups.FirstOrDefault(g => g.FanKeys.Contains(fanKey, StringComparer.Ordinal));
-
     public static IReadOnlyList<object> Lighting(State current, LightingSettings lighting)
     {
         ArgumentNullException.ThrowIfNull(current);
@@ -124,8 +114,7 @@ public static class TrayCommands
             ?? throw new ArgumentException($"no fan {fanKey}", nameof(fanKey));
         if (!port.CanControl) throw new ArgumentException($"{port.Name} can't be controlled", nameof(fanKey));
         var isOn = port.Controlled && !port.Releasing; // a fan being given back is off already; turning it on cancels the release
-        if (isOn == on) return [];
-        return [.. on ? InLine(current, GroupOf(current, key.ToString())) : [], new SetHandedOver(V, key.ToString(), on)];
+        return isOn == on ? [] : [new SetHandedOver(V, key.ToString(), on)];
     }
 
     /// <summary>Moves a fan to another group. Nothing when it is already there; throws <see cref="ArgumentException"/> for an unknown group or a bad key.</summary>
@@ -134,7 +123,7 @@ public static class TrayCommands
         ArgumentNullException.ThrowIfNull(current);
         var key = ParseKey(fanKey).ToString();
         var g = Find(current, groupId);
-        return g.FanKeys.Contains(key, StringComparer.Ordinal) ? [] : [.. InLine(current, g), new SetFanGroup(V, key, g.Id)];
+        return g.FanKeys.Contains(key, StringComparer.Ordinal) ? [] : [new SetFanGroup(V, key, g.Id)];
     }
 
     /// <summary>Closes another fan app now (the user pressed the button). Throws <see cref="ArgumentException"/> for an empty id.</summary>
@@ -284,7 +273,6 @@ public static class TrayCommands
     {
         ArgumentNullException.ThrowIfNull(current);
         var commands = new List<object>(ConfirmPumps(current, pumpKeys));
-        var inLine = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in new[] { FanSourceIds.Motherboard, FanSourceIds.GraphicsCard })
             foreach (var row in StateView.ChipFans(current, source))
             {
@@ -292,11 +280,7 @@ public static class TrayCommands
                 if (PumpGuess.NamedLikePump(row.Name) && !pumpKeys.Contains(row.FanKey)) continue;
                 // An empty header (nothing has ever spun on it) is not handed over: a fan at 100% with 0 rpm only misleads.
                 if (row.NoFan) continue;
-                if (row.CanControl && !row.Gone && !(row.Controlled && !row.Releasing))
-                {
-                    if (GroupOf(current, row.FanKey) is { } g && inLine.Add(g.Id)) commands.AddRange(InLine(current, g));
-                    commands.Add(new SetHandedOver(V, row.FanKey, true));
-                }
+                if (row.CanControl && !row.Gone && !(row.Controlled && !row.Releasing)) commands.Add(new SetHandedOver(V, row.FanKey, true));
             }
         return commands;
     }

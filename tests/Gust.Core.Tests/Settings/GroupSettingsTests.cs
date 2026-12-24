@@ -39,7 +39,7 @@ public sealed class GroupSettingsTests : IDisposable
         Assert.Equal(100, p.ManualSpeed);
         Assert.Equal(Pts((50, 70), (80, 100)), p.Curve);
         var g = d.Group("gpu");
-        Assert.Equal(FanMode.Auto, g.Mode);
+        Assert.Equal((FanMode.Manual, 100), (g.Mode, g.ManualSpeed)); // like every other group: the Full button
         Assert.Equal(GroupInput.Gpu, g.Input);
         Assert.Equal(Pts((50, 40), (80, 100)), g.Curve);
         Assert.Empty(d.Assignments);

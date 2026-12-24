@@ -171,34 +171,28 @@ internal sealed partial class DashboardWindow
 
     // ---- Overview ----
 
-    private readonly Dictionary<SpeedChoice, RadioButton> _speedButtons = [];
+    private SpeedButtons? _speedButtons;
 
-    private void BuildSpeedChoices()
-    {
-        foreach (var choice in SpeedChoices.All)
+    private void BuildSpeedChoices() =>
+        _speedButtons = new SpeedButtons(SpeedChoicesRow, (Style)FindResource("Chip"), choice =>
         {
             var text = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             text.Children.Add(new TextBlock { Text = choice.ToString(), FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
             text.Children.Add(new TextBlock { Text = SpeedChoices.Hint(choice), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 2) });
-            var button = new RadioButton { Style = (Style)FindResource("Chip"), Content = text, GroupName = "speed" };
-            System.Windows.Automation.AutomationProperties.SetName(button, $"{choice}, {SpeedChoices.Hint(choice)}");
-            button.Click += (_, _) => { if (!SendIfState(s => TrayCommands.Speed(s, choice))) Render(); }; // not sent: show the real one again
-            _speedButtons[choice] = button;
-            SpeedChoicesRow.Children.Add(button);
-        }
-    }
+            return text;
+        }, choice => SendIfState(s => TrayCommands.Speed(s, choice)));
 
     private void RenderSpeed(State s)
     {
         var now = SpeedChoices.Current(s);
-        foreach (var (choice, button) in _speedButtons) button.IsChecked = choice == now;
+        _speedButtons!.Show(now);
         SpeedExplain.Text = SpeedChoices.Explain(now);
         SpeedNow.Text = SpeedChoices.Now(s);
     }
 
     private void ClearSpeed()
     {
-        foreach (var button in _speedButtons.Values) button.IsChecked = false;
+        _speedButtons!.Show(null);
         SpeedExplain.Text = "Waiting for the Gust service…";
         SpeedNow.Text = "";
     }

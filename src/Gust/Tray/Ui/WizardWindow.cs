@@ -347,7 +347,7 @@ internal sealed partial class WizardWindow : Window
             _send(st => TrayCommands.HandOverAll(st, pumps));
         };
         p.Children.Add(all);
-        p.Children.Add(Note("Pumps you ticked run at 100%. The other fans follow the speed you pick on Overview: Quiet, Normal, Cool or Full."));
+        p.Children.Add(Note("The speed you pick on Overview (Quiet, Normal, Cool or Full) runs these fans, and keeps pumps at 100%. Speeds from an older Gust stay until you pick one."));
         foreach (var r in rows)
         {
             var on = r.Controlled && !r.Releasing;

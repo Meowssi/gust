@@ -17,6 +17,9 @@ public sealed partial class GustEngineTests
     private static GustSettings WithGroup(GustSettings s, string id, Func<GroupSettings, GroupSettings> change) =>
         s with { Groups = [.. s.Groups.Select(g => g.Id == id ? change(g) : g)] };
 
+    /// <summary>The graphics card group on its curve (40% at 50 °C, 100% at 80 °C), read at the card.</summary>
+    private static GustSettings CardAuto(GustSettings s) => WithGroup(s, GustSettings.GpuId, g => g with { Mode = FanMode.Auto });
+
     private static Dictionary<string, string> AllPorts(string controller, string group) =>
         Enumerable.Range(1, 5).ToDictionary(p => new FanKey("tt", controller, p).ToString(), _ => group);
 
@@ -225,8 +228,8 @@ public sealed partial class GustEngineTests
     public async Task Groups_GlobalMode_SkipsEmptyGpuGroupOnly()
     {
         // v1 speeds for "ghost" (not connected: ctrl-1 has no fans) and quad-2 (ctrl-2). The gpu group has no fans either.
-        // The empty gpu group keeps its Auto default; the empty custom group ctrl-1 follows the global commands like v1 did.
-        var e = await Started(Manual(40, new() { ["ghost"] = 60, ["quad-2"] = 70 }));
+        // The empty gpu group keeps its own Auto; the empty custom group ctrl-1 follows the global commands like v1 did.
+        var e = await Started(CardAuto(Manual(40, new() { ["ghost"] = 60, ["quad-2"] = 70 })));
         Temps(e);
         await Tick(e);
         e.Apply(new SetMode(MessageCodec.ProtocolVersion, FanMode.Auto));
@@ -235,7 +238,7 @@ public sealed partial class GustEngineTests
         await Second(e);
 
         var saved = _store.Load();
-        Assert.Equal((FanMode.Auto, 100), (saved.Group("gpu").Mode, saved.Group("gpu").ManualSpeed));     // keeps its default
+        Assert.Equal((FanMode.Auto, 100), (saved.Group("gpu").Mode, saved.Group("gpu").ManualSpeed));     // untouched
         Assert.Equal((FanMode.Manual, 50), (saved.Group("ctrl-1").Mode, saved.Group("ctrl-1").ManualSpeed));
         Assert.Equal((FanMode.Manual, 50), (saved.Group("case").Mode, saved.Group("case").ManualSpeed));
         Assert.Equal((FanMode.Manual, 50), (saved.Group("ctrl-2").Mode, saved.Group("ctrl-2").ManualSpeed));

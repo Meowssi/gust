@@ -67,7 +67,12 @@ public static class SpeedChoices
         ArgumentNullException.ThrowIfNull(s);
         var groups = StateView.ControlGroups(s).Where(g => StateView.RunsAny(s, g)).ToList();
         if (groups.Count == 0) return "Gust is not controlling any fan yet. Switch fans on under Fans.";
-        var speeds = groups.Select(g => g.TargetPercent).Distinct().Order().ToList();
+        // Each fan's own target: a group's is only the highest of them, and one held at 100% must not hide the others.
+        var keys = groups.SelectMany(g => g.FanKeys).ToHashSet(StringComparer.Ordinal);
+        var speeds = s.Controllers.Where(c => !c.Gone)
+            .SelectMany(c => c.Ports.Where(p => p.Controlled && !p.Releasing && !p.NoFan && keys.Contains(new FanKey(c.Source, c.Key, p.Port).ToString())))
+            .Select(p => p.TargetPercent).Distinct().Order().ToList();
+        if (speeds.Count == 0) speeds = [groups.Max(g => g.TargetPercent)];
         var fans = speeds.Count == 1 ? $"fans at {speeds[0]}%" : $"fans at {speeds[0]}% to {speeds[^1]}%";
         if (groups.Any(g => g.InputMissing)) return $"No temperature reading, so {fans} to be safe.";
         var (cpu, gpu) = (Finite(s.CpuC), Finite(s.GpuC));

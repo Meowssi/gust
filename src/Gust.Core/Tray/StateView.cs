@@ -26,7 +26,7 @@ public static class StateView
     /// The groups the speed choice stands for, and the service's setMode / setAllManual change: every group that is not a
     /// pump group, except a graphics-card group with no present fan Gust controls (a port with <see cref="PortState.Controlled"/>, not
     /// <see cref="PortState.Releasing"/>);
-    /// the default gpu group keeps its Auto default until a card is handed over. Case and custom groups always count, even while
+    /// a gpu group keeps its own settings until a card is handed over. Case and custom groups always count, even while
     /// their controller is gone. Must match the service's rule (GustEngine.GlobalGroupFilterLocked).
     /// </summary>
     public static IReadOnlyList<GroupState> ControlGroups(State s)

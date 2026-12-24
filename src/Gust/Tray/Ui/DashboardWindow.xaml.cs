@@ -1303,12 +1303,12 @@ internal sealed partial class DashboardWindow : Window
         Directory.CreateDirectory(directory);
         System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; // off-screen 3D only renders to a bitmap this way
         var clock = new SystemClock();
-        PortState P(int port, int? rpm, int target = 70, bool noFan = false, bool stalled = false) => new(port, rpm, rpm is null ? null : target, target, noFan, stalled, true, $"Port {port}", true, false, false);
+        PortState P(int port, int? rpm, int target = 87, bool noFan = false, bool stalled = false) => new(port, rpm, rpm is null ? null : target, target, noFan, stalled, true, $"Port {port}", true, false, false);
         const string Trio = @"HID\VID_264A&PID_2137\7&3&0000", Quad1 = @"HID\VID_264A&PID_2260\7&1&0000", Quad2 = @"HID\VID_264A&PID_2261\7&2&0000";
         const string Board = "/lpc/nct6687d/0", Card = "/gpu-nvidia/0";
         // The board: CPU Fan left alone, Pump Fan handed over (in the pump group), System Fan #1 left alone with nothing plugged in.
         PortState B(int port, string name, int? rpm, bool controlled, bool noFan = false, bool otherWriter = false) =>
-            new(port, rpm, rpm is null ? null : controlled ? 72 : 40, controlled ? 72 : 100, noFan, false, controlled, name, true, otherWriter, false);
+            new(port, rpm, rpm is null ? null : controlled ? 87 : 40, controlled ? 87 : 100, noFan, false, controlled, name, true, otherWriter, false);
         // The case group holds the Trio and the first Quad (10 fans), Controller 1 the second Quad (5 fans).
         string[] Keys(string device, int count) => [.. Enumerable.Range(1, count).Select(i => $"tt|{device}|{i}")];
         State Make(FanMode mode, bool maxNow, LightingSettings lighting, IReadOnlyList<string> alarms, bool otherWriter = false, bool autoClose = false,

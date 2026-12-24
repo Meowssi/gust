@@ -79,22 +79,7 @@ public class SpeedChoicesTests
         var s = TestStates.Basic();
         s = s with { Groups = [.. GustSettings.Default.Groups.Select(g => new GroupState(g.Id, g.Name, g.Kind, g.Mode, g.ManualSpeed, g.Curve, g.Input, FanFloors.For(g.Kind), 100, false, []))] };
         Assert.Equal(SpeedChoice.Full, SpeedChoices.Current(s));
-    }
-
-    [Fact]
-    public void HandingOverACardFan_BringsItsGroupInLineFirst()
-    {
-        const string fan = "gpu|card|1";
-        var s = TestStates.WithSpeed(TestStates.Basic(), SpeedChoice.Cool);
-        s = TestStates.Wire(TestStates.WithGroup(s, "gpu", g => g with { Mode = FanMode.Manual, FanKeys = [fan] }), fan);
-        s = s with { Controllers = [.. s.Controllers.Select(c => c with { Source = FanSourceIds.GraphicsCard })] };
-        foreach (var commands in new[] { TrayCommands.HandOver(s, fan, true), TrayCommands.HandOverAll(s, []) })
-        {
-            Assert.Equal(new SetHandedOver(MessageCodec.ProtocolVersion, fan, true), commands[^1]);
-            Assert.Equal(new SetGroupMode(MessageCodec.ProtocolVersion, "gpu", FanMode.Auto), commands[^2]);
-        }
-        // Speeds from an older Gust stay as they are.
-        Assert.Single(TrayCommands.HandOver(TestStates.WithGroup(s, "case", g => g with { Mode = FanMode.Manual }), fan, true));
+        Assert.All(s.Groups, g => Assert.True(SpeedChoices.Has(g, SpeedChoice.Full))); // so a card handed over later is too
     }
 
     [Fact]
@@ -110,6 +95,14 @@ public class SpeedChoicesTests
         Assert.Equal("Now: Graphics card 47°, fans at 70%.", SpeedChoices.Now(s with { CpuC = null }));
         Assert.Equal("Now: fans at 70%.", SpeedChoices.Now(s with { CpuC = null, GpuC = double.NaN }));
         Assert.Equal("No temperature reading, so fans at 100% to be safe.",
-            SpeedChoices.Now(TestStates.WithGroup(s, "case", g => g with { InputMissing = true, TargetPercent = 100 })));
+            SpeedChoices.Now(TestStates.WithGroup(Targets(s, 100), "case", g => g with { InputMissing = true })));
+        // One controller held at 100%: the group's own number would hide the others.
+        var two = TestStates.WithGroup(s, "case", g => g with { FanKeys = ["tt|quad-1|1", "tt|quad-2|1"], TargetPercent = 100 });
+        two = Targets(two, 30);
+        two = two with { Controllers = [.. two.Controllers, TestStates.Controller("quad-2", TestStates.Port(1, 1500) with { TargetPercent = 100 })] };
+        Assert.Equal("Now: CPU 72°, fans at 30% to 100%.", SpeedChoices.Now(two));
+
+        static State Targets(State s, int percent) =>
+            s with { Controllers = [.. s.Controllers.Select(c => c with { Ports = [.. c.Ports.Select(p => p with { TargetPercent = percent })] })] };
     }
 }
