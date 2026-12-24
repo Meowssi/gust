@@ -121,10 +121,11 @@ internal sealed class AiCaseWindow : Window
     /// <summary>The next close goes through without the question (it was answered already, or Gust is quitting).</summary>
     internal void CloseWithoutAsking() => _closeNow = true;
 
-    /// <summary>The setup asked for this window again with a list: it goes in the box, unless that list is being read right now.</summary>
+    /// <summary>The setup asked for this window again with a list: it goes in the box, unless Claude is reading the list
+    /// there or its unused answer is on show: that answer belongs to the list beside it.</summary>
     internal void UseList(string pasted)
     {
-        if (_running is null && pasted.Trim().Length > 0) _list.Text = pasted;
+        if (_running is null && !_unused && pasted.Trim().Length > 0) _list.Text = pasted;
     }
 
     private void ShowKeyStatus(string? first)

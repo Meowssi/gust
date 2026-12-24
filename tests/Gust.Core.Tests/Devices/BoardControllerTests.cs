@@ -301,6 +301,28 @@ public sealed class BoardControllerTests : IDisposable
         Assert.Equal(1, _chip.Count("SetSoftware(2,100)"));
     }
 
+    [Theory]
+    [InlineData(false)] // the second write comes after the first caller gave up
+    [InlineData(true)]  // or while it still waits
+    public async Task Timeout_UrgentReplaced_ReplacementCancelled_StillLands(bool overlap)
+    {
+        _chip.Block = new ManualResetEventSlim(false);
+        var hang = _c.ReadFanAsync(1, RequestPriority.Fan, default);
+        Assert.True(_chip.Entered.Wait(2000));
+        using var cts = new CancellationTokenSource();
+        var first = Set(1, 100, RequestPriority.Urgent);
+        if (!overlap) Assert.False(await first);
+        else await Task.Delay(300);
+        var second = _c.SetSpeedAsync(1, 100, RequestPriority.Urgent, cts.Token);
+        Assert.False(await first);
+        cts.Cancel();
+        Assert.False(await second);
+        _chip.Block.Set();
+        await hang;
+        Assert.True(await Set(1, 60));
+        Assert.Equal(1, _chip.Count("SetSoftware(1,100)"));
+    }
+
     [Fact]
     public async Task Timeout_UrgentRepeated_OnePerFanStays()
     {

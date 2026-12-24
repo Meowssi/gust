@@ -28,6 +28,7 @@ public sealed class BoardController : IReleasableFanController
         public bool IsRelease;
         public int Port;
         public int Percent; // writes only
+        public bool StandsIn;   // under _q: it replaced a fail-safe write that must land, so its own caller cannot withdraw it
         public bool CallerGone; // under _q: the caller stopped waiting (an Urgent write still runs)
     }
 
@@ -166,7 +167,7 @@ public sealed class BoardController : IReleasableFanController
                     _fan.RemoveAll(r => Stale(r, port));
                     // While a chip hangs, the watchdog repeats its 100% every few seconds: this one stands in for the earlier ones
                     // that nobody waits for any more, so one per fan is queued however long the hang lasts.
-                    _urgent.RemoveAll(r => r.CallerGone && SameWrite(r, req));
+                    if (_urgent.RemoveAll(r => r.CallerGone && SameWrite(r, req)) > 0) req.StandsIn = true;
                 }
                 _urgent.Add(req);
                 Monitor.Pulse(_q);
@@ -186,13 +187,15 @@ public sealed class BoardController : IReleasableFanController
         lock (_q) return _urgent.Contains(req) || _fan.Contains(req);
     }
 
-    /// <summary>True when an equal Urgent write is queued after this one (only an earlier one gives way, so the last always stays).</summary>
-    private bool HasLaterTwin(Request req)
+    /// <summary>Removes a waiting Urgent write when an equal one is queued after it, which then stands in for it (the last always stays).</summary>
+    private void GiveWayToLaterTwin(Request req)
     {
         lock (_q)
         {
             var at = _urgent.IndexOf(req);
-            return at >= 0 && _urgent.FindIndex(at + 1, r => SameWrite(r, req)) >= 0;
+            if (at < 0 || _urgent.FindIndex(at + 1, r => SameWrite(r, req)) is not (>= 0 and var twin)) return;
+            _urgent[twin].StandsIn = true;
+            _urgent.RemoveAt(at);
         }
     }
 
@@ -214,8 +217,14 @@ public sealed class BoardController : IReleasableFanController
         }
         catch (OperationCanceledException)
         {
-            // A cancellation is never a device failure. A request that has not started never runs.
-            if (req is not null) TryRemove(req);
+            // A cancellation is never a device failure. A request that has not started never runs, unless it stands in for a
+            // fail-safe write: that one still has to land.
+            if (req is not null)
+                lock (_q)
+                {
+                    req.CallerGone = true;
+                    if (!req.StandsIn) TryRemove(req);
+                }
             return cancelled;
         }
         catch (TimeoutException)
@@ -224,7 +233,8 @@ public sealed class BoardController : IReleasableFanController
             // A waiting non-Urgent request is withdrawn: after a hang a stale backlog must not run.
             // An Urgent one (a 100% fail-safe write) stays queued and still lands, unless the same write is queued again behind it.
             if (req is not null) lock (_q) req.CallerGone = true;
-            if (req is not null && (req.Priority != RequestPriority.Urgent || HasLaterTwin(req))) TryRemove(req);
+            if (req?.Priority == RequestPriority.Urgent) GiveWayToLaterTwin(req);
+            else if (req is not null) TryRemove(req);
             if (!tcs.Task.IsCompleted) NoteFailure();
             return tcs.Task.IsCompleted ? tcs.Task.Result : timedOut(waiting);
         }

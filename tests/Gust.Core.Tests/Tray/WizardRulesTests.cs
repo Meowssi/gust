@@ -66,6 +66,10 @@ public class WizardRulesTests
         Assert.All(cmds.Cast<SetFanGroup>(), c => Assert.Equal(GustSettings.PumpId, c.GroupId));
         var saved = TestStates.WithGroup(s, "pump", g => g with { FanKeys = [.. ticked] });
         Assert.Empty(TrayCommands.ConfirmPumps(saved, ticked));
+        // A pump group of the user's own is left as it is, and so is a header whose board has gone.
+        var own = s with { Groups = [.. s.Groups, TestStates.Group("mine", "My pump", GroupKind.Pump, FanMode.Manual, 80, [.. ticked])] };
+        Assert.Empty(TrayCommands.ConfirmPumps(own, ticked));
+        Assert.Empty(TrayCommands.ConfirmPumps(s with { Controllers = [.. s.Controllers.Select(c => c with { Gone = true })] }, ticked));
     }
 
     [Fact]

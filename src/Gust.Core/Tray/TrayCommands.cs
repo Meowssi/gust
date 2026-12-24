@@ -296,18 +296,18 @@ public static class TrayCommands
 
     /// <summary>
     /// The setup's Pumps step is confirmed: every ticked header goes in the Pump group (70% floor), the ones Gust ticked by itself
-    /// too, or they would later run as case fans. Nothing for a header already there; nothing is handed over.
+    /// too, or they would later run as case fans. Nothing for a header already in a pump group (which may be the user's own) or no longer
+    /// there; nothing is handed over.
     /// </summary>
     public static IReadOnlyList<object> ConfirmPumps(State current, IReadOnlyCollection<string> pumpKeys) =>
-        [.. pumpKeys.SelectMany(key => MoveFan(current, key, GustSettings.PumpId))];
+        [.. pumpKeys.Where(key => StateView.ChipFan(current, key) is { Gone: false }).SelectMany(key => SetPump(current, key, pump: true))];
 
-    /// <summary>One header ticked or unticked as a pump. Unticking moves it to Case fans only when it is in a pump group now.</summary>
+    /// <summary>One header ticked or unticked as a pump: into the Pump group, or out of its pump group to Case fans. Nothing when it is right already.</summary>
     public static IReadOnlyList<object> SetPump(State current, string fanKey, bool pump)
     {
         ArgumentNullException.ThrowIfNull(current);
-        if (pump) return MoveFan(current, fanKey, GustSettings.PumpId);
         var inPump = current.Groups.Any(g => g.Kind == GroupKind.Pump && g.FanKeys.Contains(fanKey, StringComparer.Ordinal));
-        return inPump ? MoveFan(current, fanKey, GustSettings.CaseId) : [];
+        return pump == inPump ? [] : MoveFan(current, fanKey, pump ? GustSettings.PumpId : GustSettings.CaseId);
     }
 
     /// <summary>

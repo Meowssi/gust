@@ -341,11 +341,12 @@ internal sealed class CurveEditor : FrameworkElement
     /// <summary>Moves a point within the graph and the group's floor. Temperatures keep rising: a point cannot pass its neighbours.</summary>
     private void Move(int i, int t, int s)
     {
-        var lo = i > 0 ? _points[i - 1].TempC + 1 : (int)MinT;
-        var hi = i < _points.Count - 1 ? _points[i + 1].TempC - 1 : (int)MaxT;
-        // A saved point may lie outside the graph (0 to 110 is allowed): changing only its speed leaves its temperature alone.
-        if (t != _points[i].TempC) t = Math.Clamp(t, lo, Math.Max(lo, hi));
-        var to = new CurvePoint(t, (int)Math.Clamp(s, Math.Clamp(FloorPercent, MinS, MaxS), MaxS));
+        // A saved point may lie outside the graph (0 to 110 is allowed): it is not pulled in, nor pushed further out. So the point's
+        // own temperature is always between lo and hi.
+        var now = _points[i].TempC;
+        var lo = i > 0 ? _points[i - 1].TempC + 1 : Math.Min((int)MinT, now);
+        var hi = i < _points.Count - 1 ? _points[i + 1].TempC - 1 : Math.Max((int)MaxT, now);
+        var to = new CurvePoint(Math.Clamp(t, lo, Math.Max(lo, hi)), (int)Math.Clamp(s, Math.Clamp(FloorPercent, MinS, MaxS), MaxS));
         if (_points[i] == to) return;
         _points[i] = to;
         Edited?.Invoke();
