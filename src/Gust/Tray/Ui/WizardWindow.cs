@@ -158,7 +158,9 @@ internal sealed partial class WizardWindow : Window
         ShowStep(Step);
         if (_body.Content is not ScrollViewer { Content: StackPanel step } scroll) return;
         scroll.ScrollToVerticalOffset(at);
-        if (key is not null) step.Children.OfType<CheckBox>().FirstOrDefault(b => b.Tag as string == key)?.Focus();
+        // Once it is on screen: before that nothing can take the keyboard.
+        if (key is not null && step.Children.OfType<CheckBox>().FirstOrDefault(b => b.Tag as string == key) is { } same)
+            same.Loaded += (_, _) => same.Focus();
     }
 
     private string _signature = "";

@@ -207,7 +207,8 @@ internal sealed partial class DashboardWindow : Window
         _stateStreamStart ??= _clock.Now;
         _connected = true;
         _canSend = canSend;
-        if (newlyConnected && IsVisible) _requestHistory(); // opened, or left open, while the service was away
+        // Opened before the service was there. A window that has a history keeps it: a restarted service would send an empty one.
+        if (newlyConnected && IsVisible && _history.Samples.Count == 0) _requestHistory();
         if (IsVisible)
         {
             AddSparkPoint(state);

@@ -3,12 +3,12 @@
 Talks to the Gust service over \\.\pipe\Gust on one connection, kept open (Windows PowerShell 5.1 or later).
 
 .DESCRIPTION
-Only watches: it sends hello and goodbye and never a command, so it changes nothing.
+Only watches: it sends nothing, not even hello (a hello ends a 100% hold), so it changes nothing.
 
 Default run: prints heartbeats and states for 20 s.
 
-With -WatchSeconds <n> -CsvPath <file>: sends hello, then for n seconds writes one CSV row per state
-received, then goodbye. Columns are fixed by the first state: elapsedMs,cpuC,gpuC, then for every
+With -WatchSeconds <n> -CsvPath <file>: for n seconds writes one CSV row per state
+received. Columns are fixed by the first state: elapsedMs,cpuC,gpuC, then for every
 controller port <key>|<port>|reported, <key>|<port>|target, <key>|<port>|rpm, <key>|<port>|noFan.
 A later row whose controller is missing leaves its cells empty; columns never shift.
 
@@ -42,17 +42,7 @@ try {
 }
 
 $reader = New-Object System.IO.StreamReader($pipe, $utf8, $false, 4096, $true)
-$writer = New-Object System.IO.StreamWriter($pipe, $utf8, 4096, $true)
-$writer.NewLine = "`n"
-$writer.AutoFlush = $true
 $script:pending = $null
-$script:saidHello = $false
-$script:saidGoodbye = $false
-
-function Send-Line([string] $json) {
-    $writer.WriteLine($json)
-    Write-Host "> $json"
-}
 
 # Calls $OnLine for every line received until the deadline. One read is kept pending across calls.
 function Receive-Until([datetime] $deadline, [scriptblock] $OnLine) {
@@ -96,9 +86,6 @@ $printLine = {
 }
 
 try {
-    Send-Line '{"type":"hello","v":1}'
-    $script:saidHello = $true
-
     if ($WatchSeconds -gt 0) {
         $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CsvPath)
         $csv = New-Object System.IO.StreamWriter($path, $false, $utf8)
@@ -154,14 +141,7 @@ try {
     } else {
         Receive-Until ([datetime]::UtcNow.AddSeconds(20)) $printLine
     }
-
-    Send-Line '{"type":"goodbye","v":1}'
-    $script:saidGoodbye = $true
 } finally {
-    if ($script:saidHello -and -not $script:saidGoodbye) {
-        try { Send-Line '{"type":"goodbye","v":1}' } catch { Write-Warning "Could not send goodbye: $($_.Exception.Message)" }
-    }
-    $writer.Dispose()
     $reader.Dispose()
     $pipe.Dispose()
 }
