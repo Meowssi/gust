@@ -28,6 +28,7 @@ public sealed class BoardController : IReleasableFanController
         public bool IsRelease;
         public int Port;
         public int Percent; // writes only
+        public bool CallerGone; // under _q: the caller stopped waiting (an Urgent write still runs)
     }
 
     private readonly IBoardChip _chip;
@@ -37,6 +38,7 @@ public sealed class BoardController : IReleasableFanController
     private readonly List<Request> _urgent = [];
     private readonly List<Request> _fan = [];
     private readonly Thread _worker;
+    private readonly Action? _noFans;
 
     private volatile bool _disposed; // written under _q
     private volatile bool _sealed;
@@ -48,9 +50,11 @@ public sealed class BoardController : IReleasableFanController
     private IReadOnlyList<BoardHeader>? _headers;
     private TimeSpan? _lastRefresh;
 
-    public BoardController(ControllerInfo info, IBoardChip chip, object gate, IClock clock)
+    /// <param name="noFans">Called (from the worker) when a read answers but lists no fans, so that the source looks at the chip again.</param>
+    public BoardController(ControllerInfo info, IBoardChip chip, object gate, IClock clock, Action? noFans = null)
     {
         Info = info;
+        _noFans = noFans;
         _chip = chip;
         _gate = gate;
         _clock = clock;
@@ -160,6 +164,9 @@ public sealed class BoardController : IReleasableFanController
                     static bool Stale(Request r, int port) => (r.IsWrite || r.IsRelease) && r.Port == port;
                     dropped = _fan.Where(r => Stale(r, port)).ToList();
                     _fan.RemoveAll(r => Stale(r, port));
+                    // While a chip hangs, the watchdog repeats its 100% every few seconds: this one stands in for the earlier ones
+                    // that nobody waits for any more, so one per fan is queued however long the hang lasts.
+                    _urgent.RemoveAll(r => r.CallerGone && SameWrite(r, req));
                 }
                 _urgent.Add(req);
                 Monitor.Pulse(_q);
@@ -185,9 +192,11 @@ public sealed class BoardController : IReleasableFanController
         lock (_q)
         {
             var at = _urgent.IndexOf(req);
-            return at >= 0 && req.IsWrite && _urgent.FindIndex(at + 1, r => r.IsWrite && r.Port == req.Port && r.Percent == req.Percent) >= 0;
+            return at >= 0 && _urgent.FindIndex(at + 1, r => SameWrite(r, req)) >= 0;
         }
     }
+
+    private static bool SameWrite(Request a, Request b) => a.IsWrite && b.IsWrite && a.Port == b.Port && a.Percent == b.Percent;
 
     /// <summary>Removes the request when it has not started. True when it was still waiting.</summary>
     private bool TryRemove(Request req)
@@ -213,8 +222,8 @@ public sealed class BoardController : IReleasableFanController
         {
             var waiting = req is not null && IsWaiting(req);
             // A waiting non-Urgent request is withdrawn: after a hang a stale backlog must not run.
-            // An Urgent one (a 100% fail-safe write) stays queued and still lands, unless the same write is queued again behind it:
-            // while a chip hangs, the watchdog repeats its 100% writes, and one per fan is enough.
+            // An Urgent one (a 100% fail-safe write) stays queued and still lands, unless the same write is queued again behind it.
+            if (req is not null) lock (_q) req.CallerGone = true;
             if (req is not null && (req.Priority != RequestPriority.Urgent || HasLaterTwin(req))) TryRemove(req);
             if (!tcs.Task.IsCompleted) NoteFailure();
             return tcs.Task.IsCompleted ? tcs.Task.Result : timedOut(waiting);
@@ -302,6 +311,7 @@ public sealed class BoardController : IReleasableFanController
             return h;
         var fresh = Call(_chip.Refresh);
         _headers = fresh;
+        if (fresh.Count == 0) _noFans?.Invoke();
         _lastRefresh = _clock.Now;
         return fresh;
     }

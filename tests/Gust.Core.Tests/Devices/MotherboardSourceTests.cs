@@ -95,6 +95,20 @@ public class MotherboardSourceTests
     }
 
     [Fact]
+    public async Task Enumerate_ChipLosesItsFans_NoLongerListed_ThenBack()
+    {
+        var chip = new FakeBoardChip();
+        var src = Make(chip);
+        var headers = chip.Headers;
+        using var c = (BoardController)src.Open(src.Enumerate()[0], true);
+        chip.Headers = []; // the driver came back without fan sensors
+        Assert.Null(await c.ReadFanAsync(1, RequestPriority.Fan, default));
+        Assert.Empty(src.Enumerate()); // the engine's sign that it is gone
+        chip.Headers = headers;
+        Assert.Single(src.Enumerate());
+    }
+
+    [Fact]
     public void Enumerate_OneChipThrows_OthersListed()
     {
         var bad = new FakeBoardChip { Id = "/bad", ThrowOnRefresh = true };

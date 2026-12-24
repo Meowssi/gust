@@ -16,7 +16,8 @@ public sealed class GraphicsCardSource(Func<IReadOnlyList<IBoardChip>> chips, ob
 
 /// <summary>
 /// A fan source made of fan chips (<see cref="IBoardChip"/>): the motherboard's fan chips, or the graphics cards. Each chip is one device
-/// and each of its fans one fan. A chip is read when first listed, and again only while it has shown no fans. Listing takes <paramref name="gate"/> (the chips' own lock) for at most <see cref="GateWait"/>.
+/// and each of its fans one fan. A chip is read when first listed, and again only when it showed no fans,
+/// then or to its <see cref="BoardController"/> since: a chip that lost its fans is no longer listed, so the engine sees it as gone. Listing takes <paramref name="gate"/> (the chips' own lock) for at most <see cref="GateWait"/>.
 /// </summary>
 public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFamily family, Func<IReadOnlyList<IBoardChip>> chips,
     object gate, IClock clock, bool pumpByName) : IFanSource
@@ -31,6 +32,7 @@ public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFam
 
     private readonly object _cacheLock = new();
     private IReadOnlyDictionary<string, Entry> _cache = new Dictionary<string, Entry>();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _lostFans = new(); // chips whose last read showed no fans: read again at the next listing
 
     private readonly ControllerFamily _family = family;
     private readonly bool _pumpByName = pumpByName;
@@ -55,7 +57,7 @@ public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFam
             foreach (var chip in _chips())
             {
                 attempted++;
-                if (previous.TryGetValue(chip.Id, out var known) && known.Headers.Count > 0)
+                if (previous.TryGetValue(chip.Id, out var known) && known.Headers.Count > 0 && !_lostFans.ContainsKey(chip.Id))
                 {
                     // Already listed: its fans do not change, and its BoardController reads it every 2 s. A chip read is slow
                     // (hundreds of port reads, or a card driver call), so it is not repeated just to list the chip again.
@@ -66,11 +68,12 @@ public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFam
                 {
                     var headers = chip.Refresh();
                     found[chip.Id] = new Entry(chip, [.. headers.Where(h => h is not null)]);
+                    _lostFans.TryRemove(chip.Id, out _);
                 }
                 catch (Exception ex)
                 {
                     first ??= ex;
-                    // A chip listed before with no fans stays known, so one bad read never fails the whole listing.
+                    // A chip listed before stays known, so one bad read never fails the whole listing.
                     if (known is not null) found[chip.Id] = known with { Chip = chip };
                 }
             }
@@ -109,7 +112,7 @@ public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFam
         ArgumentNullException.ThrowIfNull(info);
         if (!TryGet(info.Key, out var entry))
             throw new IOException($"Fan chip {info.Key} not found.");
-        return new BoardController(InfoFor(info.Key), entry.Chip, _gate, _clock);
+        return new BoardController(InfoFor(info.Key), entry.Chip, _gate, _clock, () => _lostFans[info.Key] = 0);
     }
 
     private bool TryGet(string key, out Entry entry)

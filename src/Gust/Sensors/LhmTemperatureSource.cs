@@ -46,6 +46,8 @@ public sealed class LhmTemperatureSource : ITemperatureSource
     private TimeSpan? _lastGpuToggle;
     /// <summary>Null until NVML has been tried with a good clock read.</summary>
     private TimeSpan? _lastNvmlTry;
+    private const int NvmlMissesToReopen = 3;
+    private int _nvmlMisses; // failed reads in a row
     private bool _disposed;
 
     /// <summary>The drive parts, listed once when drives are turned on. Only the drive thread (or the probe's constructor) uses them; no fan chip touches them.</summary>
@@ -410,7 +412,7 @@ public sealed class LhmTemperatureSource : ITemperatureSource
         }
     }
 
-    /// <summary>NVML fallback; opened on first need; while it cannot open, or once a read fails, retried every 30 s.</summary>
+    /// <summary>NVML fallback; opened on first need; while it cannot open, or once reads keep failing, retried every 30 s.</summary>
     private double? ReadNvml()
     {
         if (_nvml is null)
@@ -424,12 +426,19 @@ public sealed class LhmTemperatureSource : ITemperatureSource
         var c = _nvml.ReadCoreC();
         if (c is null)
         {
-            // A driver reset or update leaves this session dead for good: close it, and the 30 s retry opens a new one.
+            // A driver reset or update leaves this session dead for good: close it, and the 30 s retry opens a new one. Not at the
+            // first miss: one bad read alone would then cost 30 s without a reading.
+            if (++_nvmlMisses < NvmlMissesToReopen) return null;
+            _nvmlMisses = 0;
             _nvml.Dispose();
             _nvml = null;
             _lastNvmlTry = TryNow();
         }
-        else _log?.Once("nvml", "GPU temperature read through nvml.dll (the temperature library has none)");
+        else
+        {
+            _nvmlMisses = 0;
+            _log?.Once("nvml", "GPU temperature read through nvml.dll (the temperature library has none)");
+        }
         return c;
     }
 }

@@ -285,6 +285,23 @@ public sealed class BoardControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Timeout_UrgentRepeatedLater_OnePerFanStays()
+    {
+        _chip.Headers.Add(new BoardHeader(2, "Case", 800, true, 50, 0));
+        _chip.Block = new ManualResetEventSlim(false);
+        var hang = _c.ReadFanAsync(1, RequestPriority.Fan, default);
+        Assert.True(_chip.Entered.Wait(2000));
+        // One after the other, as the watchdog does: each caller has given up before the next write comes.
+        for (var i = 0; i < 3; i++)
+            foreach (var ok in await Task.WhenAll(Set(1, 100, RequestPriority.Urgent), Set(2, 100, RequestPriority.Urgent))) Assert.False(ok);
+        _chip.Block.Set();
+        await hang;
+        Assert.True(await Set(1, 60));
+        Assert.Equal(1, _chip.Count("SetSoftware(1,100)"));
+        Assert.Equal(1, _chip.Count("SetSoftware(2,100)"));
+    }
+
+    [Fact]
     public async Task Timeout_UrgentRepeated_OnePerFanStays()
     {
         _chip.Block = new ManualResetEventSlim(false);

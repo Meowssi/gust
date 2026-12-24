@@ -46,7 +46,7 @@ internal sealed partial class DashboardWindow : Window
 {
     private static readonly TimeSpan GraphAppendEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RefusedShownFor = TimeSpan.FromSeconds(10);
-    private readonly Action<IReadOnlyList<object>> _send;
+    private readonly Func<IReadOnlyList<object>, bool> _send;
     private readonly Action _requestHistory;
     private readonly FileLog _log;
     private readonly IClock _clock;
@@ -97,7 +97,7 @@ internal sealed partial class DashboardWindow : Window
     private readonly string _curveHelp;
     private bool _spinning;
 
-    public DashboardWindow(Action<IReadOnlyList<object>> send, Action requestHistory, FileLog log, IClock clock, Icon icon)
+    public DashboardWindow(Func<IReadOnlyList<object>, bool> send, Action requestHistory, FileLog log, IClock clock, Icon icon)
     {
         _send = send;
         _requestHistory = requestHistory;
@@ -678,7 +678,7 @@ internal sealed partial class DashboardWindow : Window
     // ---- Sending ----
 
     /// <summary>
-    /// Builds the commands from the latest state and sends them. False when nothing was built: no state, not connected, or the change
+    /// Builds the commands from the latest state and sends them. False when not everything was sent: no state, not connected, or the change
     /// was refused (logged and shown in the status line and on the curve message line, so a refused change never crashes the tray).
     /// The status line's message goes on the next change that is not refused, or after 10 s.
     /// </summary>
@@ -702,8 +702,7 @@ internal sealed partial class DashboardWindow : Window
         ClearRefused();
         // Anything that would undo a fan layout, the AI case model or own colours is asked about first, whatever was clicked.
         if (LossWarning.For(s, commands) is { } warning && (!Ask(warning) || !_canSend)) return false;
-        if (commands.Count > 0) _send(commands);
-        return true;
+        return commands.Count == 0 || _send(commands);
     }
 
     /// <summary>A yes-or-no question over whichever Gust window is in front (this one, the setup or the AI window). No is the default.</summary>
@@ -1530,7 +1529,7 @@ internal sealed partial class DashboardWindow : Window
         };
         foreach (var (name, state, theme, range, target) in shots)
         {
-            var window = new DashboardWindow(_ => { }, () => { }, log, clock, System.Drawing.SystemIcons.Application)
+            var window = new DashboardWindow(_ => true, () => { }, log, clock, System.Drawing.SystemIcons.Application)
             {
                 ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000,
                 ShowActivated = false,

@@ -48,7 +48,7 @@ internal sealed partial class DashboardWindow
     /// <summary>Debug builds only: the AI build's 3D views, then every wizard step, to PNG files.</summary>
     private static void SaveCaseSnapshots(string directory, Gust.Core.Logging.FileLog log, Gust.Core.Time.IClock clock, State state)
     {
-        var window = new DashboardWindow(_ => { }, () => { }, log, clock, System.Drawing.SystemIcons.Application)
+        var window = new DashboardWindow(_ => true, () => { }, log, clock, System.Drawing.SystemIcons.Application)
         {
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false,
         };
