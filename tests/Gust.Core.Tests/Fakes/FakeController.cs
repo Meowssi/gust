@@ -81,6 +81,11 @@ public sealed class FakeController : IReleasableFanController
     /// <summary>Speed writes to <paramref name="port"/> are not acknowledged and do not reach the device.</summary>
     public void FailPort(int port) { lock (_lock) _failPorts.Add(port); }
 
+    /// <summary>Only the next speed write to <paramref name="port"/> returns false and does not reach the device.</summary>
+    public void FailPortOnce(int port) { lock (_lock) _failOnce.Add(port); }
+
+    private readonly HashSet<int> _failOnce = [];
+
     /// <summary>The reason <see cref="SetSpeedExplainedAsync"/> gives for a write that was not acknowledged.</summary>
     public void SetWhyNot(string? why) { lock (_lock) _whyNot = why; }
 
@@ -175,6 +180,7 @@ public sealed class FakeController : IReleasableFanController
             var w = new FakeWrite(port, percent, p, _clock.Now);
             _attempts.Add(w);
             if (_throwOnWrite) return Task.FromException<bool>(new IOException("device write threw"));
+            if (_failOnce.Remove(port)) return Task.FromResult(false);
             if (port == _hangPort) return new TaskCompletionSource<bool>().Task;
             if ((_sealed && p != RequestPriority.Urgent) || _disposed || _failWrites || _failPorts.Contains(port)) return Task.FromResult(false);
             _writes.Add(w);

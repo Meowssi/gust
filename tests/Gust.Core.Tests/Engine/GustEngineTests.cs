@@ -967,7 +967,26 @@ public sealed partial class GustEngineTests : IDisposable
 
         await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
 
-        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (no reply within 250 ms)"));
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (no reply within 250 ms, twice)"));
+    }
+
+    [Fact]
+    public async Task Engine_FinalFailSafe_MissedWrite_IsSentOnceMore_AfterEveryFirstWrite()
+    {
+        var e = await Started(Manual(40));
+        Temps(e);
+        await Tick(e);
+        C("trio-1").FailPortOnce(1);
+        C("trio-1").SetWhyNot("no reply within 250 ms");
+        var before = C("trio-1").Attempts.Count;
+
+        await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
+
+        AssertPorts(100, RequestPriority.Urgent);
+        var sent = C("trio-1").Attempts.Skip(before).ToList();
+        Assert.Equal([1, 2, 3, 4, 5, 1], sent.Select(w => w.Port));
+        Assert.All(sent, w => Assert.Equal((100, RequestPriority.Urgent), (w.Percent, w.Priority)));
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 15 of 15 writes acknowledged; on the second try: trio-1 port 1 (no reply within 250 ms)"));
     }
 
     [Fact]
@@ -981,7 +1000,7 @@ public sealed partial class GustEngineTests : IDisposable
         await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
 
         Assert.Equal(1, LogCount("ERROR Final fail-safe: 8 of 15 writes acknowledged; not acknowledged: "
-            + "quad-1 ports 1, 4 (no reason given); trio-1 ports 1, 2, 3, 4, 5 (error: device write threw)"));
+            + "quad-1 ports 1, 4 (no reason given, twice); trio-1 ports 1, 2, 3, 4, 5 (error: device write threw, twice)"));
     }
 
     [Fact]
@@ -1016,7 +1035,7 @@ public sealed partial class GustEngineTests : IDisposable
 
         await e.EnterFinalFailSafeAsync("test").WaitAsync(Wait);
 
-        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (first line. second line third)"));
+        Assert.Equal(1, LogCount("ERROR Final fail-safe: 14 of 15 writes acknowledged; not acknowledged: trio-1 port 3 (first line. second line third, twice)"));
     }
 
     [Fact]

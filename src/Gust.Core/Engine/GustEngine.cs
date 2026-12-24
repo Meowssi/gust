@@ -94,6 +94,7 @@ public sealed class GustEngine : IWatchdogTarget
     private static readonly TimeSpan LatchClearAfter = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LatchRewriteEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FailSafeWriteWait = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SecondTryLimit = TimeSpan.FromSeconds(1.5); // plus one reply wait stays inside FailSafeWriteWait
     private const long NoTime = long.MinValue;
     private const int MaxHandedOver = 256, MaxAssignments = 256; // SettingsValidator's limits
 
@@ -257,18 +258,19 @@ public sealed class GustEngine : IWatchdogTarget
     /// <summary>
     /// Permanent. Sets Final (every later tick and lighting submit returns at once), seals every controller
     /// (no Fan or Lighting write from a tick in progress can reach a device), queues 100% Urgent to every
-    /// port, and only then logs; awaits the writes, up to 2 s.
+    /// port, and only then logs; awaits the writes, up to 2 s. Nothing runs after this to write a port again, so a USB
+    /// controller write that is not acknowledged is sent once more within that time (<see cref="WithSecondTry"/>).
     /// </summary>
     public async Task EnterFinalFailSafeAsync(string reason)
     {
         Interlocked.Exchange(ref _final, 1); // full fence: see the class remarks
         var entries = Entries;
         foreach (var e in entries) SealQuietly(e.Controller);
-        var writes = QueueFullSpeed(entries);
+        var writes = WithSecondTry(entries, QueueFullSpeed(entries));
         _log.Error($"Final fail-safe ({reason}): controllers sealed, all fans set to 100%");
         var results = await AwaitFullSpeedAsync(writes).ConfigureAwait(false);
         var (acked, total) = Count(results);
-        _log.Error($"Final fail-safe: {acked} of {total} writes acknowledged{Missed(results)}");
+        _log.Error($"Final fail-safe: {acked} of {total} writes acknowledged{SecondTries(results)}{Missed(results)}");
     }
 
     /// <summary>
@@ -1485,6 +1487,46 @@ public sealed class GustEngine : IWatchdogTarget
         return writes;
     }
 
+    /// <summary>
+    /// Each USB controller write, tried once more as soon as it comes back not acknowledged. Every first write is already queued, so a
+    /// second one never goes ahead of them. One still waiting after <see cref="SecondTryLimit"/> is not sent.
+    /// </summary>
+    private static List<FullSpeedWrite> WithSecondTry(ControllerEntry[] entries, List<FullSpeedWrite> writes)
+    {
+        var usb = entries.Where(e => !e.Gone && e.Controller is not null && e.Source.Kind == FanSourceKind.UsbController)
+            .ToDictionary(e => e.Key, e => e.Controller!, StringComparer.Ordinal);
+        var limit = new CancellationTokenSource(SecondTryLimit).Token;
+        return [.. writes.Select(w => usb.TryGetValue(w.Key, out var c) ? w with { Task = SecondTryAsync(c, w, limit) } : w)];
+    }
+
+    /// <summary>Acknowledged on the second try: <see cref="SpeedWrite.Why"/> keeps the first one's reason, for the log.</summary>
+    private static async Task<SpeedWrite> SecondTryAsync(IFanController controller, FullSpeedWrite write, CancellationToken limit)
+    {
+        var first = await Outcome(write.Task).ConfigureAwait(false);
+        if (first.Acked) return first;
+        var why = first.Why ?? NoReason;
+        if (limit.IsCancellationRequested) return new SpeedWrite(false, $"{why}; no time for a second try");
+        SpeedWrite second;
+        try { second = await Outcome(controller.SetSpeedExplainedAsync(write.Port, FullSpeed, RequestPriority.Urgent, limit)).ConfigureAwait(false); }
+        catch (Exception ex) { second = new SpeedWrite(false, $"error: {ex.Message}"); }
+        if (second.Acked) return new SpeedWrite(true, why);
+        var again = second.Why ?? NoReason;
+        return new SpeedWrite(false, again == why ? $"{why}, twice" : $"{why}; second try: {again}");
+    }
+
+    /// <summary>Never faults, and never continues on the caller's thread.</summary>
+    private static async Task<SpeedWrite> Outcome(Task<SpeedWrite> write)
+    {
+        await ((Task)write).ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.SuppressThrowing);
+        return write.IsCompletedSuccessfully ? write.Result
+            : new SpeedWrite(false, write.IsFaulted ? $"error: {write.Exception!.GetBaseException().Message}" : "cancelled");
+    }
+
+    private const string NoReason = "no reason given";
+
+    /// <summary>For the log: empty, or "; on the second try: key port 3 (why the first one missed)".</summary>
+    private static string SecondTries(List<FullSpeedResult> results) => Named("on the second try", results.Where(r => r.Acked && r.Why is not null));
+
     /// <summary>Awaits queued 100% writes together, up to 2 s; one result per write (not finished in time counts as not acknowledged).</summary>
     private static async Task<List<FullSpeedResult>> AwaitFullSpeedAsync(List<FullSpeedWrite> writes)
     {
@@ -1508,13 +1550,15 @@ public sealed class GustEngine : IWatchdogTarget
     /// For the log: empty when every write was acknowledged, else "; not acknowledged: key port 3 (why); key ports 1, 2 (why)",
     /// one group per controller and reason.
     /// </summary>
-    private static string Missed(List<FullSpeedResult> results)
+    private static string Missed(List<FullSpeedResult> results) => Named("not acknowledged", results.Where(r => !r.Acked));
+
+    private static string Named(string what, IEnumerable<FullSpeedResult> results)
     {
-        var groups = results.Where(r => !r.Acked)
-            .GroupBy(r => (r.Key, Why: OneLine(r.Why ?? "no reason given")))
+        var groups = results
+            .GroupBy(r => (r.Key, Why: OneLine(r.Why ?? NoReason)))
             .Select(g => $"{g.Key.Key} {(g.Count() == 1 ? "port" : "ports")} {string.Join(", ", g.Select(r => r.Port))} ({g.Key.Why})")
             .ToList();
-        return groups.Count == 0 ? "" : "; not acknowledged: " + string.Join("; ", groups);
+        return groups.Count == 0 ? "" : $"; {what}: " + string.Join("; ", groups);
     }
 
     /// <summary>A reason can carry an exception's own line breaks; a log entry is one line.</summary>
