@@ -254,8 +254,8 @@ public class DeviceQueueTests
         var readTask = q.RequestAsync(read, RequestPriority.Fan, true, default);
         var fullTask = q.RequestAsync(full, RequestPriority.Urgent, true, default);
 
-        Assert.Null(await staleTask); // answered at once, while the device is still busy
-        hold.Set();
+        try { Assert.Null(await staleTask.WaitAsync(Wait)); } // answered at once, while the device is still busy
+        finally { hold.Set(); }
         await blocker;
         Assert.NotNull(await fullTask);
         Assert.NotNull(await otherTask);

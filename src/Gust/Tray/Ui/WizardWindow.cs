@@ -322,6 +322,8 @@ internal sealed partial class WizardWindow : Window
                 _movedHeaders.Add(key);
                 _switched.Add(key);
                 if (on) _pumps.Add(key); else _pumps.Remove(key);
+                // The step may have been drawn again behind the question, with the old choice.
+                if (!box.IsLoaded && Steps[Step].Kind == Kind.Pumps) ShowStep(Step);
             };
             p.Children.Add(box);
         }
@@ -343,7 +345,7 @@ internal sealed partial class WizardWindow : Window
             _send(st => TrayCommands.HandOverAll(st, pumps));
         };
         p.Children.Add(all);
-        p.Children.Add(Note("Pumps you ticked run at 100% manual. The other fans follow their group's curve, and nothing runs below its floor."));
+        p.Children.Add(Note("Pumps you ticked run at 100%, unless you changed their pump group: then they follow that group. The other fans follow their group's curve, and nothing runs below its floor."));
         foreach (var r in rows)
         {
             var on = r.Controlled && !r.Releasing;

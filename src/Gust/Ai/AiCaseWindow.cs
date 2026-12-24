@@ -35,6 +35,7 @@ internal sealed class AiCaseWindow : Window
     private CancellationTokenSource? _running;
     private bool _unused;   // an answer is shown and was not used
     private bool _closeNow;
+    private string _given = ""; // the list the setup put in the box
 
     public AiCaseWindow(AiKeyStore keys, Func<Func<State, IReadOnlyList<object>>, bool> send, Func<string, bool> ask, ResourceDictionary theme, FileLog log, string pasted)
     {
@@ -64,6 +65,7 @@ internal sealed class AiCaseWindow : Window
         p.Children.Add(Head("Your parts list"));
         p.Children.Add(Words("On PCPartPicker, copy the list as text and paste it here. A link will not work."));
         _list.Text = pasted;
+        _given = _list.Text;
         _list.Margin = new Thickness(0, 8, 0, 0);
         p.Children.Add(_list);
 
@@ -121,11 +123,14 @@ internal sealed class AiCaseWindow : Window
     /// <summary>The next close goes through without the question (it was answered already, or Gust is quitting).</summary>
     internal void CloseWithoutAsking() => _closeNow = true;
 
-    /// <summary>The setup asked for this window again with a list: it goes in the box, unless Claude is reading the list
+    /// <summary>The setup asked for this window again with a list: it goes in the box, unless the list there was edited here, Claude is reading the list
     /// there or its unused answer is on show: that answer belongs to the list beside it.</summary>
     internal void UseList(string pasted)
     {
-        if (_running is null && !_unused && pasted.Trim().Length > 0) _list.Text = pasted;
+        var edited = _list.Text.Trim().Length > 0 && _list.Text != _given;
+        if (edited || _running is not null || _unused || pasted.Trim().Length == 0) return;
+        _list.Text = pasted;
+        _given = _list.Text;
     }
 
     private void ShowKeyStatus(string? first)
