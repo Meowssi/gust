@@ -15,10 +15,9 @@ public static class SpeedChoices
     {
         ArgumentNullException.ThrowIfNull(s);
         if (s.MaxNow) return SpeedChoice.Full;
-        if (!s.Groups.Where(g => g.Kind == GroupKind.Pump).All(IsFull)) return null;
-        var groups = StateView.ControlGroups(s);
+        // Every group counts, also one with no fan yet: a fan handed over later runs at its group's speed.
         foreach (var choice in All)
-            if (groups.Count > 0 && groups.All(g => Has(g, choice))) return choice;
+            if (s.Groups.All(g => Has(g, choice))) return choice;
         return null;
     }
 
@@ -44,7 +43,7 @@ public static class SpeedChoices
         _ => "Full: every fan at 100%, all the time.",
     };
 
-    /// <summary>What the fans do now: the temperature that counts, and the speed it gives.</summary>
+    /// <summary>What the fans do now: the temperature that counts, and the speed Gust sets (a stalled fan may not reach it).</summary>
     public static string Now(State s)
     {
         ArgumentNullException.ThrowIfNull(s);
@@ -56,7 +55,7 @@ public static class SpeedChoices
         if (ports.Count == 0) return "Gust is not controlling any fan yet. Switch fans on under Fans.";
         var speeds = ports.Where(p => !p.NoFan).Select(p => p.TargetPercent).Distinct().Order().ToList();
         if (speeds.Count == 0) return "None of the fans Gust controls is reporting a speed yet.";
-        var fans = speeds.Count == 1 ? $"fans at {speeds[0]}%" : $"fans at {speeds[0]}% to {speeds[^1]}%";
+        var fans = speeds.Count == 1 ? $"fans set to {speeds[0]}%" : $"fans set to {speeds[0]}% to {speeds[^1]}%";
         if (groups.All(g => g.InputMissing)) return $"No temperature reading, so {fans} to be safe.";
         var (cpu, gpu) = (Finite(s.CpuC), Finite(s.GpuC));
         // Speeds from an older Gust may follow one temperature or none: only the choices always follow the hotter one.

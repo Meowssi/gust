@@ -53,8 +53,8 @@ public class SpeedChoicesTests
         var quiet = TestStates.WithSpeed(TestStates.Basic(), SpeedChoice.Quiet);
         Assert.Null(SpeedChoices.Current(TestStates.WithGroup(quiet, "case", g => g with { Input = GroupInput.Cpu })));
         Assert.Null(SpeedChoices.Current(TestStates.WithGroup(quiet, "pump", g => g with { ManualSpeed = 80 })));
-        // A graphics card group Gust runs nothing in does not count.
-        Assert.Equal(SpeedChoice.Quiet, SpeedChoices.Current(TestStates.WithGroup(quiet, "gpu", g => g with { Mode = FanMode.Manual })));
+        // A graphics card group Gust runs nothing in yet counts: a card handed over later would run its old speed.
+        Assert.Null(SpeedChoices.Current(TestStates.WithGroup(quiet, "gpu", g => g with { Mode = FanMode.Manual })));
     }
 
     [Fact]
@@ -75,21 +75,21 @@ public class SpeedChoicesTests
 
         var s = TestStates.Wire(TestStates.WithGroup(TestStates.WithSpeed(TestStates.Basic(), SpeedChoice.Normal) with { CpuC = 72.4, GpuC = 47 }, "case", g => g with { FanKeys = ["tt|quad-1|1"] }));
         // Speeds from an older Gust: no temperature is named, it may not be the one they follow.
-        Assert.Equal("Now: fans at 70%.", SpeedChoices.Now(TestStates.WithGroup(s, "case", g => g with { Input = GroupInput.Cpu })));
+        Assert.Equal("Now: fans set to 70%.", SpeedChoices.Now(TestStates.WithGroup(s, "case", g => g with { Input = GroupInput.Cpu })));
         // Controlled, but nothing has spun on it.
         Assert.Equal("None of the fans Gust controls is reporting a speed yet.",
             SpeedChoices.Now(s with { Controllers = [TestStates.Controller("quad-1", TestStates.Port(1, 0, noFan: true))] }));
-        Assert.Equal("Now: CPU 72°, fans at 70%.", SpeedChoices.Now(s));
-        Assert.Equal("Now: Graphics card 80°, fans at 70%.", SpeedChoices.Now(s with { GpuC = 80 }));
-        Assert.Equal("Now: Graphics card 47°, fans at 70%.", SpeedChoices.Now(s with { CpuC = null }));
-        Assert.Equal("Now: fans at 70%.", SpeedChoices.Now(s with { CpuC = null, GpuC = double.NaN }));
-        Assert.Equal("No temperature reading, so fans at 100% to be safe.",
+        Assert.Equal("Now: CPU 72°, fans set to 70%.", SpeedChoices.Now(s));
+        Assert.Equal("Now: Graphics card 80°, fans set to 70%.", SpeedChoices.Now(s with { GpuC = 80 }));
+        Assert.Equal("Now: Graphics card 47°, fans set to 70%.", SpeedChoices.Now(s with { CpuC = null }));
+        Assert.Equal("Now: fans set to 70%.", SpeedChoices.Now(s with { CpuC = null, GpuC = double.NaN }));
+        Assert.Equal("No temperature reading, so fans set to 100% to be safe.",
             SpeedChoices.Now(TestStates.WithGroup(Targets(s, 100), "case", g => g with { InputMissing = true })));
         // One controller held at 100%: the group's own number would hide the others.
         var two = TestStates.WithGroup(s, "case", g => g with { FanKeys = ["tt|quad-1|1", "tt|quad-2|1"], TargetPercent = 100 });
         two = Targets(two, 30);
         two = two with { Controllers = [.. two.Controllers, TestStates.Controller("quad-2", TestStates.Port(1, 1500) with { TargetPercent = 100 })] };
-        Assert.Equal("Now: CPU 72°, fans at 30% to 100%.", SpeedChoices.Now(two));
+        Assert.Equal("Now: CPU 72°, fans set to 30% to 100%.", SpeedChoices.Now(two));
 
         static State Targets(State s, int percent) =>
             s with { Controllers = [.. s.Controllers.Select(c => c with { Ports = [.. c.Ports.Select(p => p with { TargetPercent = percent })] })] };
