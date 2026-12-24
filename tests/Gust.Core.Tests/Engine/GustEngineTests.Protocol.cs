@@ -15,7 +15,7 @@ public sealed partial class GustEngineTests
     {
         var e = await Started(Manual(40));
         e.Apply(new SetMode(1, FanMode.Auto));
-        Assert.Equal(1, LogCount("ERROR Ignored setMode: version 1 is not 7"));
+        Assert.Equal(1, LogCount("ERROR Ignored setMode: version 1 is not 8"));
         Assert.Equal(FanMode.Manual, _store.Load().Group("case").Mode);
     }
 

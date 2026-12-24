@@ -1,6 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using Gust.Core.Ipc;
+using Gust.Core.Control;
 using Gust.Core.Tray;
 using RadioButton = System.Windows.Controls.RadioButton;
 

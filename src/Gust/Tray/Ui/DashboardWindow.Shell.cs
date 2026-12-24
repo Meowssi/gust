@@ -180,7 +180,7 @@ internal sealed partial class DashboardWindow
             text.Children.Add(new TextBlock { Text = choice.ToString(), FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
             text.Children.Add(new TextBlock { Text = SpeedChoices.Hint(choice), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 2) });
             return text;
-        }, choice => SendIfState(s => TrayCommands.Speed(s, choice)));
+        }, choice => SendIfState(_ => TrayCommands.Speed(choice)));
 
     private void RenderSpeed(State s)
     {

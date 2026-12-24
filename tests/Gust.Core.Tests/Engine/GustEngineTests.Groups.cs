@@ -52,6 +52,31 @@ public sealed partial class GustEngineTests
     }
 
     [Fact]
+    public async Task SpeedChoice_SetsEveryGroupAtOnce_IsSaved_AndFollowsTheHotterTemperature()
+    {
+        var e = await Started(WithGroup(Manual(40, new() { ["quad-2"] = 70 }), "ctrl-1", g => g with { Mode = FanMode.Auto, Input = GroupInput.Gpu }));
+        e.Apply(new MaxNow(MessageCodec.ProtocolVersion, true));
+        e.Apply(new SetSpeedChoice(MessageCodec.ProtocolVersion, SpeedChoice.Quiet));
+        for (var t = 0; t < 12; t++) await SecondOptionalGpu(e, 45, 40);
+        AssertPorts(30, RequestPriority.Fan);
+        Assert.False(e.BuildState().MaxNow);
+        var saved = _store.Load();
+        Assert.All(saved.Groups, g => Assert.Equal(SpeedChoiceRules.Apply(g, SpeedChoice.Quiet).Mode, g.Mode));
+        Assert.Equal((FanMode.Manual, 100), (saved.Group("pump").Mode, saved.Group("pump").ManualSpeed));
+        Assert.Equal((FanMode.Auto, GroupInput.CpuGpuHotter), (saved.Group("gpu").Mode, saved.Group("gpu").Input));
+
+        for (var t = 0; t < 12; t++) await SecondOptionalGpu(e, 45, 70); // only the card is hot: halfway from 60 to 80
+        AssertPorts(65, RequestPriority.Fan);
+
+        e.Apply(new SetSpeedChoice(MessageCodec.ProtocolVersion, SpeedChoice.Full));
+        await SecondOptionalGpu(e, 45, 40);
+        AssertPorts(100, RequestPriority.Fan);
+
+        e.Apply(new SetSpeedChoice(MessageCodec.ProtocolVersion, (SpeedChoice)9)); // refused
+        Assert.Equal((FanMode.Manual, 100), (_store.Load().Group("case").Mode, _store.Load().Group("case").ManualSpeed));
+    }
+
+    [Fact]
     public async Task Groups_AssignedController_FollowsItsOwnGroup()
     {
         var e = await Started(Manual(40, new() { ["quad-2"] = 70 }));

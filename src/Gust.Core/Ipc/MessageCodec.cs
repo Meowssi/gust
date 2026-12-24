@@ -18,7 +18,7 @@ namespace Gust.Core.Ipc;
 /// </summary>
 public static class MessageCodec
 {
-    public const int ProtocolVersion = 7; // 4: temperature readings. 5: case setup, setCase and setFanSlot. 6: per-group and per-fan lighting. 7: setCaseDesign, setRadiatorSides
+    public const int ProtocolVersion = 8; // 4: temperature readings. 5: case setup, setCase and setFanSlot. 6: per-group and per-fan lighting. 7: setCaseDesign, setRadiatorSides. 8: setSpeedChoice
     public const int MaxLineBytes = 65536;
     private const int MaxHistorySamples = 200;
 
@@ -30,6 +30,7 @@ public static class MessageCodec
         [typeof(Goodbye)] = "goodbye",
         [typeof(State)] = "state",
         [typeof(HistoryChunk)] = "historyChunk",
+        [typeof(SetSpeedChoice)] = "setSpeedChoice",
         [typeof(SetMode)] = "setMode",
         [typeof(SetAllManual)] = "setAllManual",
         [typeof(SetGroupMode)] = "setGroupMode",
@@ -137,6 +138,7 @@ public static class MessageCodec
     /// </summary>
     internal static string? Validate(object m) => m switch
     {
+        SetSpeedChoice c => Enum.IsDefined(c.Choice) ? null : "unknown speed choice",
         SetMode c => Enum.IsDefined(c.Mode) ? null : "unknown fan mode",
         SetAllManual c => SettingsValidator.ValidateSpeed(c.Percent),
         SetGroupMode c => SettingsValidator.ValidateGroupId(c.GroupId) ?? (Enum.IsDefined(c.Mode) ? null : "unknown fan mode"),

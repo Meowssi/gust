@@ -17,32 +17,10 @@ public static class TrayCommands
     private const int V = MessageCodec.ProtocolVersion;
 
     /// <summary>
-    /// Sets the one speed choice: every group gets it, also those with no fan yet, so a fan handed over later runs the same; pump groups
-    /// go to 100%. A group's mode goes last, so a half-sent change never starts a mode with old values, and its input goes before its
-    /// curve, so a new curve is never read at the cooler of the two temperatures. Ends Max now.
-    /// Everything is sent every time: <paramref name="current"/> may not show a choice made a moment ago, and the last press must win.
+    /// Sets the one speed choice. Always sent: the last state may not show a choice made a moment ago, and the last press must win.
     /// </summary>
-    public static IReadOnlyList<object> Speed(State current, SpeedChoice choice)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (!Enum.IsDefined(choice)) throw new ArgumentOutOfRangeException(nameof(choice));
-        List<object> commands = [.. current.Groups.SelectMany(g => GroupSpeed(g, choice))];
-        if (current.MaxNow) commands.Add(new MaxNow(V, false));
-        return commands; // (a mode command ends Max now too)
-    }
-
-    private static IEnumerable<object> GroupSpeed(GroupState g, SpeedChoice choice)
-    {
-        if (g.Kind == GroupKind.Pump || SpeedChoices.Curve(choice) is not { } curve)
-        {
-            yield return new SetGroupManual(V, g.Id, 100);
-            yield return new SetGroupMode(V, g.Id, FanMode.Manual);
-            yield break;
-        }
-        yield return new SetGroupInput(V, g.Id, GroupInput.CpuGpuHotter);
-        yield return new SetGroupCurve(V, g.Id, [.. curve]);
-        yield return new SetGroupMode(V, g.Id, FanMode.Auto);
-    }
+    public static IReadOnlyList<object> Speed(SpeedChoice choice) =>
+        Enum.IsDefined(choice) ? [new SetSpeedChoice(V, choice)] : throw new ArgumentOutOfRangeException(nameof(choice));
 
     public static IReadOnlyList<object> Lighting(State current, LightingSettings lighting)
     {

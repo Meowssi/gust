@@ -521,6 +521,7 @@ public sealed class GustEngine : IWatchdogTarget
         }
         var v = command switch
         {
+            SetSpeedChoice c => c.V,
             SetMode c => c.V,
             SetAllManual c => c.V,
             SetGroupMode c => c.V,
@@ -562,6 +563,11 @@ public sealed class GustEngine : IWatchdogTarget
         {
             switch (command)
             {
+                case SetSpeedChoice c:
+                    UpdateGroupsLocked(_ => true, g => SpeedChoiceRules.Apply(g, c.Choice));
+                    _maxNow = false;
+                    line = $"Fan speed set to {c.Choice} (pumps 100%)";
+                    break;
                 // Global commands change every non-pump group, gone controllers' groups included; a graphics-card group with no present
                 // controlled fan keeps its own settings (GlobalGroupFilterLocked). Pump groups are never changed: they keep their >= 70% floor.
                 case SetMode c:

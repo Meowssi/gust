@@ -35,7 +35,7 @@ internal sealed class CaseSpeed : Border
         var label = new TextBlock { Text = "Fan speed", FontSize = 13, Margin = new Thickness(0, 0, 12, 8), VerticalAlignment = VerticalAlignment.Center };
         label.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         controls.Children.Add(label);
-        _choices = new SpeedButtons(controls, chip, choice => choice.ToString(), choice => _send(s => TrayCommands.Speed(s, choice)));
+        _choices = new SpeedButtons(controls, chip, choice => choice.ToString(), choice => _send(_ => TrayCommands.Speed(choice)));
 
         var all = new StackPanel();
         all.Children.Add(controls);

@@ -31,7 +31,7 @@ public class ProtocolV2Tests
         [], [], [new ReadingState("lhm|/nvme/0/temperature/0", "Drive: Samsung SSD", 41.5)], null, [], []);
 
     [Fact]
-    public void Protocol_Version_Is7() => Assert.Equal(7, MessageCodec.ProtocolVersion);
+    public void Protocol_Version_Is8() => Assert.Equal(8, MessageCodec.ProtocolVersion);
 
     [Fact]
     public void Protocol_Heartbeat_AppendedFields_FrozenPrefixByteIdentical()
@@ -96,9 +96,9 @@ public class ProtocolV2Tests
     [Fact]
     public void Protocol_State_V1Line_RefusedAndProbeNamesVersion1()
     {
-        var v1 = MessageCodec.Encode(SampleState()).Replace("\"v\":7", "\"v\":1");
+        var v1 = MessageCodec.Encode(SampleState()).Replace("\"v\":8", "\"v\":1");
         Assert.Null(MessageCodec.Decode(v1, out var error));
-        Assert.Contains("version 1 is not 7", error);
+        Assert.Contains("version 1 is not 8", error);
         Assert.Equal(1, ProtocolProbe.OtherStateVersion(v1));
         Assert.Null(ProtocolProbe.OtherStateVersion(MessageCodec.Encode(SampleState())));
     }
@@ -151,19 +151,19 @@ public class ProtocolV2Tests
     public void Protocol_Commands_V1VersionRefused()
     {
         Assert.Null(MessageCodec.Decode("""{"type":"setMode","v":1,"mode":"Auto"}""", out var error));
-        Assert.Contains("version 1 is not 7", error);
+        Assert.Contains("version 1 is not 8", error);
     }
 
     [Fact]
     public void Protocol_GroupCommands_InvalidValuesRefused()
     {
-        Assert.Null(MessageCodec.Decode("""{"type":"setGroupManual","v":7,"groupId":"Bad Id","percent":50}""", out _));
-        Assert.Null(MessageCodec.Decode("""{"type":"setGroupManual","v":7,"groupId":"case","percent":29}""", out _));
-        Assert.Null(MessageCodec.Decode("""{"type":"setGroupCurve","v":7,"groupId":"case","points":[{"tempC":50,"percent":50}]}""", out _));
-        Assert.Null(MessageCodec.Decode("""{"type":"setGroupInput","v":7,"groupId":"case","input":"Drive"}""", out _));
-        Assert.Null(MessageCodec.Decode("""{"type":"setControllerManual","v":7,"key":"quad-1","percent":50}""", out var e1));
+        Assert.Null(MessageCodec.Decode("""{"type":"setGroupManual","v":8,"groupId":"Bad Id","percent":50}""", out _));
+        Assert.Null(MessageCodec.Decode("""{"type":"setGroupManual","v":8,"groupId":"case","percent":29}""", out _));
+        Assert.Null(MessageCodec.Decode("""{"type":"setGroupCurve","v":8,"groupId":"case","points":[{"tempC":50,"percent":50}]}""", out _));
+        Assert.Null(MessageCodec.Decode("""{"type":"setGroupInput","v":8,"groupId":"case","input":"Drive"}""", out _));
+        Assert.Null(MessageCodec.Decode("""{"type":"setControllerManual","v":8,"key":"quad-1","percent":50}""", out var e1));
         Assert.Contains("unknown type", e1);
-        Assert.Null(MessageCodec.Decode("""{"type":"setCurve","v":7,"points":[]}""", out var e2));
+        Assert.Null(MessageCodec.Decode("""{"type":"setCurve","v":8,"points":[]}""", out var e2));
         Assert.Contains("unknown type", e2);
     }
 }

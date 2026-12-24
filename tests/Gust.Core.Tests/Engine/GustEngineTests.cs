@@ -517,7 +517,7 @@ public sealed partial class GustEngineTests : IDisposable
         Assert.Equal(1, LogCount("ERROR Ignored setGroupCurve: curve has 1 points, needs 2-8"));
         Assert.Equal(1, LogCount("ERROR Ignored setGroupInput: unknown input"));
         Assert.Equal(1, LogCount("ERROR Ignored setGroupMode: group id 'Bad Id' may only use a-z, 0-9 and -"));
-        Assert.Equal(1, LogCount("ERROR Ignored setMode: version 1 is not 7"));
+        Assert.Equal(1, LogCount("ERROR Ignored setMode: version 1 is not 8"));
         Assert.Equal(1, LogCount("ERROR Ignored setLighting: lighting speed 9 is outside 1-4"));
         Assert.Equal(1, LogCount("ERROR Ignored unknown command String"));
     }
@@ -649,7 +649,7 @@ public sealed partial class GustEngineTests : IDisposable
                 await Task.Run(() => e.ControllerHealth).WaitAsync(limit));
             var hb = await Task.Run(() => e.BuildHeartbeat()).WaitAsync(limit);
             Assert.Equal(
-                """{"type":"heartbeat","v":7,"tempAgeMs":2000,"controlAgeMs":2000,"controllers":[{"key":"quad-1","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"quad-2","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"trio-1","rtAgeMs":2000,"notObeying":false,"gone":false}],"sources":[{"id":"tt","devices":3,"protecting":true}]""" + HeartbeatTail,
+                """{"type":"heartbeat","v":8,"tempAgeMs":2000,"controlAgeMs":2000,"controllers":[{"key":"quad-1","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"quad-2","rtAgeMs":2000,"notObeying":false,"gone":false},{"key":"trio-1","rtAgeMs":2000,"notObeying":false,"gone":false}],"sources":[{"id":"tt","devices":3,"protecting":true}]""" + HeartbeatTail,
                 MessageCodec.Encode(hb));
 
             await Task.Run(() => e.LatchAllAsync("lock test")).WaitAsync(limit);
@@ -679,7 +679,7 @@ public sealed partial class GustEngineTests : IDisposable
         _clock.Advance(S(3));
         Assert.Equal(S(3), e.ControlAge);
         Assert.Equal(S(3), e.TemperatureAge);
-        Assert.Equal("""{"type":"heartbeat","v":7,"tempAgeMs":3000,"controlAgeMs":3000,"controllers":[],"sources":[{"id":"tt","devices":0,"protecting":true}]""" + HeartbeatTail, MessageCodec.Encode(e.BuildHeartbeat()));
+        Assert.Equal("""{"type":"heartbeat","v":8,"tempAgeMs":3000,"controlAgeMs":3000,"controllers":[],"sources":[{"id":"tt","devices":0,"protecting":true}]""" + HeartbeatTail, MessageCodec.Encode(e.BuildHeartbeat()));
 
         await e.StartAsync().WaitAsync(Wait);
         Assert.Equal(TimeSpan.Zero, e.ControlAge);

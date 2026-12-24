@@ -126,7 +126,7 @@ internal sealed class TrayApp : ApplicationContext
 
         var open = new ToolStripMenuItem("Open", null, (_, _) => ShowWindow());
         foreach (var choice in SpeedChoices.All)
-            _speed.DropDownItems.Add(new ToolStripMenuItem(choice.ToString(), null, (_, _) => SendFromState(s => TrayCommands.Speed(s, choice))) { Tag = choice });
+            _speed.DropDownItems.Add(new ToolStripMenuItem(choice.ToString(), null, (_, _) => SendFromState(_ => TrayCommands.Speed(choice))) { Tag = choice });
         var quit = new ToolStripMenuItem("Quit", null, (_, _) => Quit("Quit chosen from the tray menu"));
         _menu.Items.AddRange([open, _speed, new ToolStripSeparator(), quit]);
         _menu.Opening += (_, _) => UpdateMenu();

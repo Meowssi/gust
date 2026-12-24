@@ -120,6 +120,12 @@ public sealed record HistoryChunk(int V, IReadOnlyList<HistoryChunkSample> Sampl
 
 // ---- Tray to service commands, versioned. ----
 
+/// <summary>
+/// Sets every group to one choice in one step (<see cref="SpeedChoiceRules"/>), also a group with no fan yet, so a fan handed over
+/// later runs the same; pump groups go to 100%. Ends Max now.
+/// </summary>
+public sealed record SetSpeedChoice(int V, SpeedChoice Choice);
+
 /// <summary>Sets the mode of every group except pump groups, and ends Max now.</summary>
 public sealed record SetMode(int V, FanMode Mode);
 

@@ -16,12 +16,12 @@ public class SpeedChoicesTests
     {
         foreach (var choice in SpeedChoices.All)
         {
-            if (SpeedChoices.Curve(choice) is not { } curve) { Assert.Equal(SpeedChoice.Full, choice); continue; }
+            if (SpeedChoiceRules.Curve(choice) is not { } curve) { Assert.Equal(SpeedChoice.Full, choice); continue; }
             Assert.Null(SettingsValidator.ValidateCurve(curve, FanFloors.Case));
             Assert.Equal(100, curve[^1].SpeedPercent);
             Assert.True(curve[^1].TempC < Math.Min(EmergencyRule.TripCpu, EmergencyRule.TripGpu));
         }
-        Assert.Equal([30, 50, 70], SpeedChoices.All.Where(c => c != SpeedChoice.Full).Select(c => SpeedChoices.Curve(c)![0].SpeedPercent));
+        Assert.Equal([30, 50, 70], SpeedChoices.All.Where(c => c != SpeedChoice.Full).Select(c => SpeedChoiceRules.Curve(c)![0].SpeedPercent));
     }
 
     [Theory]
@@ -38,29 +38,12 @@ public class SpeedChoicesTests
         Assert.All(now.Groups, g => Assert.True(SpeedChoices.Has(g, choice))); // a group without fans too
     }
 
-    [Theory]
-    [MemberData(nameof(Choices))]
-    public void Speed_ValuesBeforeMode_NeverBelowAFloor(SpeedChoice choice)
-    {
-        var s = TestStates.Basic();
-        foreach (var byGroup in TrayCommands.Speed(s, choice).GroupBy(c => c switch
-                 { SetGroupCurve x => x.GroupId, SetGroupInput x => x.GroupId, SetGroupManual x => x.GroupId, SetGroupMode x => x.GroupId, _ => "?" }))
-        {
-            Assert.IsType<SetGroupMode>(byGroup.Last());
-            if (byGroup.Any(c => c is SetGroupCurve)) Assert.IsType<SetGroupInput>(byGroup.First()); // the hotter temperature before the new curve
-            var floor = s.Groups.Single(g => g.Id == byGroup.Key).FloorPercent;
-            foreach (var curve in byGroup.OfType<SetGroupCurve>()) Assert.Null(SettingsValidator.ValidateCurve(curve.Points, floor));
-            foreach (var manual in byGroup.OfType<SetGroupManual>()) Assert.Equal(100, manual.Percent);
-        }
-    }
-
     [Fact]
-    public void Speed_IsSentAgain_WhenTheStateAlreadyShowsIt()
+    public void Speed_IsAlwaysOneCommand()
     {
-        // Quiet then Full within a second: the state still says Full, but Quiet is on its way, so Full must be sent.
-        var full = TestStates.WithSpeed(TestStates.Basic(), SpeedChoice.Full);
-        Assert.NotEmpty(TrayCommands.Speed(full, SpeedChoice.Full));
-        Assert.Throws<ArgumentOutOfRangeException>(() => TrayCommands.Speed(full, (SpeedChoice)9));
+        foreach (var choice in SpeedChoices.All)
+            Assert.Equal([new SetSpeedChoice(MessageCodec.ProtocolVersion, choice)], TrayCommands.Speed(choice));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TrayCommands.Speed((SpeedChoice)9));
     }
 
     [Fact]
@@ -93,8 +76,8 @@ public class SpeedChoicesTests
         var s = TestStates.Wire(TestStates.WithGroup(TestStates.WithSpeed(TestStates.Basic(), SpeedChoice.Normal) with { CpuC = 72.4, GpuC = 47 }, "case", g => g with { FanKeys = ["tt|quad-1|1"] }));
         // Speeds from an older Gust: no temperature is named, it may not be the one they follow.
         Assert.Equal("Now: fans at 70%.", SpeedChoices.Now(TestStates.WithGroup(s, "case", g => g with { Input = GroupInput.Cpu })));
-        // A controller with nothing plugged in runs no fan.
-        Assert.Equal("Gust is not controlling any fan yet. Switch fans on under Fans.",
+        // Controlled, but nothing has spun on it.
+        Assert.Equal("None of the fans Gust controls is reporting a speed yet.",
             SpeedChoices.Now(s with { Controllers = [TestStates.Controller("quad-1", TestStates.Port(1, 0, noFan: true))] }));
         Assert.Equal("Now: CPU 72°, fans at 70%.", SpeedChoices.Now(s));
         Assert.Equal("Now: Graphics card 80°, fans at 70%.", SpeedChoices.Now(s with { GpuC = 80 }));
