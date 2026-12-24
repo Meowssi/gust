@@ -48,25 +48,6 @@ public class StateViewTests
     }
 
     [Fact]
-    public void OverallMode_NullWhenGroupsDisagree()
-    {
-        var s = TestStates.Wire(TestStates.Basic() with
-        {
-            Groups =
-            [
-                TestStates.Group("case", "Case fans", GroupKind.Case, FanMode.Manual, 70, "tt|quad-1|1"),
-                TestStates.Group("pump", "Pump", GroupKind.Pump, FanMode.Auto, 100, "tt|quad-1|2"),   // the pump does not count
-                TestStates.Group("gpu", "Graphics card", GroupKind.Gpu, FanMode.Auto, 100),             // no fans: does not count
-            ],
-        });
-        Assert.Equal(FanMode.Manual, StateView.OverallMode(s));
-
-        var mixed = TestStates.AddGroup(s, TestStates.Group("ctrl-1", "Controller 1", GroupKind.Custom, FanMode.Auto, 70, "tt|quad-2|1"));
-        Assert.Null(StateView.OverallMode(mixed));
-        Assert.Equal(FanMode.Auto, StateView.OverallMode(TestStates.WithMode(mixed, FanMode.Auto)));
-    }
-
-    [Fact]
     public void GroupIdOf_UsesFirstPortsGroupElseCase()
     {
         var s = TestStates.Basic() with
@@ -171,18 +152,6 @@ public class StateViewTests
             Groups = [TestStates.Group("case", "Case fans", GroupKind.Case, FanMode.Manual, 70, "tt|quad-1|1", "tt|quad-1|2", "tt|quad-1|3")],
         };
         Assert.Equal(2, StateView.SpinningFanCount(s.Groups[0], s));
-    }
-
-    [Fact]
-    public void SharedManualSpeed_HighestAndMixed()
-    {
-        var s = TestStates.AddGroup(TestStates.Basic(), TestStates.Group("ctrl-1", "Controller 1", GroupKind.Custom, FanMode.Manual, 70, "tt|quad-2|1"));
-        Assert.Equal((70, false), StateView.SharedManualSpeed(s));
-        var mixed = TestStates.WithGroup(s, "ctrl-1", g => g with { ManualSpeed = 85 });
-        Assert.Equal((85, true), StateView.SharedManualSpeed(mixed));
-        // The pump group is not a control group, so its speed is no difference.
-        Assert.Equal((70, false), StateView.SharedManualSpeed(TestStates.WithGroup(s, "pump", g => g with { ManualSpeed = 90 })));
-        Assert.Null(StateView.SharedManualSpeed(s with { Groups = [s.Groups[1]] }));
     }
 
     [Fact]

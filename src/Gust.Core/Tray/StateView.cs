@@ -23,10 +23,10 @@ public sealed record FanAppRow(string Id, string Name, bool Running, bool AutoCl
 public static class StateView
 {
     /// <summary>
-    /// The groups the tray's global controls stand for, and the service's setMode / setAllManual change: every group that is not a
+    /// The groups the speed choice stands for, and the service's setMode / setAllManual change: every group that is not a
     /// pump group, except a graphics-card group with no present fan Gust controls (a port with <see cref="PortState.Controlled"/>, not
     /// <see cref="PortState.Releasing"/>);
-    /// the default gpu group keeps its Auto default until a card is handed over. Case and custom groups always count, even while
+    /// a gpu group keeps its own settings until a card is handed over. Case and custom groups always count, even while
     /// their controller is gone. Must match the service's rule (GustEngine.GlobalGroupFilterLocked).
     /// </summary>
     public static IReadOnlyList<GroupState> ControlGroups(State s)
@@ -52,13 +52,6 @@ public static class StateView
     private static bool IsControlled(State s, string fanKey) =>
         FanKey.TryParse(fanKey, out var key)
         && s.Controllers.Any(c => !c.Gone && c.Key == key.Device && c.Ports.Any(p => p.Port == key.Index && p.Controlled && !p.Releasing));
-
-    /// <summary>The mode the control groups share; null when they disagree (or there are none).</summary>
-    public static FanMode? OverallMode(State s)
-    {
-        var modes = ControlGroups(s).Select(g => g.Mode).Distinct().ToList();
-        return modes.Count == 1 ? modes[0] : null;
-    }
 
     /// <summary>The group of the controller's first port; "case" when it has no ports or that port is in no group.</summary>
     public static string GroupIdOf(State s, string controllerKey)
@@ -165,15 +158,5 @@ public static class StateView
         ArgumentNullException.ThrowIfNull(s);
         return g.FanKeys.Count(text => !(FanKey.TryParse(text, out var key)
             && s.Controllers.Where(c => c.Key == key.Device).SelectMany(c => c.Ports).FirstOrDefault(p => p.Port == key.Index) is { NoFan: true }));
-    }
-
-    /// <summary>
-    /// The "All fans" slider's value: the manual speed the control groups share, or the highest of them with Mixed set when they differ.
-    /// Null when there are no control groups.
-    /// </summary>
-    public static (int Percent, bool Mixed)? SharedManualSpeed(State s)
-    {
-        var speeds = ControlGroups(s).Select(g => g.ManualSpeed).Distinct().ToList();
-        return speeds.Count == 0 ? null : (speeds.Max(), speeds.Count > 1);
     }
 }

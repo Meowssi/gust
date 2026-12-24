@@ -26,7 +26,7 @@ public sealed record GustSettings(
                 [new CurvePoint(50, 50), new CurvePoint(80, 100)], GroupInput.CpuGpuHotter),
             new GroupSettings(PumpId, "Pump", GroupKind.Pump, FanMode.Manual, 100,
                 [new CurvePoint(50, 70), new CurvePoint(80, 100)], GroupInput.CpuGpuHotter),
-            new GroupSettings(GpuId, "Graphics card", GroupKind.Gpu, FanMode.Auto, 100,
+            new GroupSettings(GpuId, "Graphics card", GroupKind.Gpu, FanMode.Manual, 100,
                 [new CurvePoint(50, 40), new CurvePoint(80, 100)], GroupInput.Gpu),
         ],
         new Dictionary<string, string>(),

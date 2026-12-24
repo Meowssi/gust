@@ -11,79 +11,16 @@ namespace Gust.Core.Tray;
 /// The commands one change in the tray sends, given the service's last <see cref="State"/>: nothing when
 /// nothing changes (commands are sent only on change), and never an invalid command (a value outside the
 /// service's rules throws, so a bug is loud instead of a silently refused line).
-/// <para>
-/// A manual speed while the mode is Auto, or while Max now is on, is preceded by a manual mode command
-/// (<c>setMode Manual</c> for all fans, <c>setGroupMode Manual</c> for one group): the speed commands only
-/// change the stored manual speeds, so without it the press would appear to do nothing. The global commands
-/// (all fans, mode) cover every non-pump group except a graphics-card group with no controlled fan (<see cref="StateView.ControlGroups"/>).
-/// </para>
 /// </summary>
 public static class TrayCommands
 {
     private const int V = MessageCodec.ProtocolVersion;
 
-    public static IReadOnlyList<object> AllManual(State current, int percent)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (SettingsValidator.ValidateSpeed(percent) is { } bad) throw new ArgumentOutOfRangeException(nameof(percent), percent, bad);
-        var groups = GlobalGroups(current);
-        if (!NeedsManualFirst(current) && groups.All(g => g.ManualSpeed == percent)) return [];
-        return NeedsManualFirst(current) ? [new SetMode(V, FanMode.Manual), new SetAllManual(V, percent)] : [new SetAllManual(V, percent)];
-    }
-
-    /// <summary>Throws <see cref="ArgumentException"/> for an unknown group or a speed outside the group's floor-100.</summary>
-    public static IReadOnlyList<object> GroupManual(State current, string groupId, int percent)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        var g = Find(current, groupId);
-        if (SettingsValidator.ValidateSpeed(percent, g.FloorPercent) is { } bad) throw new ArgumentException($"group {g.Id}: {bad}", nameof(percent));
-        var manualFirst = g.Mode == FanMode.Auto || current.MaxNow;
-        if (!manualFirst && g.ManualSpeed == percent) return [];
-        return manualFirst
-            ? [new SetGroupMode(V, g.Id, FanMode.Manual), new SetGroupManual(V, g.Id, percent)]
-            : [new SetGroupManual(V, g.Id, percent)];
-    }
-
-    /// <summary>Picking a mode also ends Max now, so the current mode is sent again while Max now is on.</summary>
-    public static IReadOnlyList<object> Mode(State current, FanMode mode)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        return GlobalGroups(current).All(g => g.Mode == mode) && !current.MaxNow ? [] : [new SetMode(V, mode)];
-    }
-
-    /// <summary>Picking a group's mode also ends Max now, so its current mode is sent again while Max now is on.</summary>
-    public static IReadOnlyList<object> GroupMode(State current, string groupId, FanMode mode)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        var g = Find(current, groupId);
-        return g.Mode == mode && !current.MaxNow ? [] : [new SetGroupMode(V, g.Id, mode)];
-    }
-
-    /// <summary>Throws <see cref="ArgumentException"/> for an unknown group or a curve the group's floor refuses.</summary>
-    public static IReadOnlyList<object> GroupCurve(State current, string groupId, IReadOnlyList<CurvePoint> points)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        var g = Find(current, groupId);
-        if (SettingsValidator.ValidateCurve(points, g.FloorPercent) is { } bad) throw new ArgumentException($"group {g.Id}: {bad}", nameof(points));
-        return g.Curve.SequenceEqual(points) ? [] : [new SetGroupCurve(V, g.Id, points.ToArray())];
-    }
-
-    public static IReadOnlyList<object> GroupInput(State current, string groupId, GroupInput input)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        var g = Find(current, groupId);
-        if (input is not (Fans.GroupInput.Cpu or Fans.GroupInput.Gpu or Fans.GroupInput.CpuGpuHotter))
-            throw new ArgumentException("unknown input", nameof(input));
-        return g.Input == input ? [] : [new SetGroupInput(V, g.Id, input)];
-    }
-
-    public static IReadOnlyList<object> MaxNowSwitch(State current, bool on)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        return on == current.MaxNow ? [] : [new MaxNow(V, on)];
-    }
+    /// <summary>
+    /// Sets the one speed choice. Always sent: the last state may not show a choice made a moment ago, and the last press must win.
+    /// </summary>
+    public static IReadOnlyList<object> Speed(SpeedChoice choice) =>
+        Enum.IsDefined(choice) ? [new SetSpeedChoice(V, choice)] : throw new ArgumentOutOfRangeException(nameof(choice));
 
     public static IReadOnlyList<object> Lighting(State current, LightingSettings lighting)
     {
@@ -280,11 +217,6 @@ public static class TrayCommands
     }
 
     /// <summary>
-    /// The wizard's "control them all with safe curves": hands over every motherboard and graphics card fan that can be controlled
-    /// and is not handed over yet, after putting the ticked pump headers in the pump group. Pump groups stay Manual 100% (their default);
-    /// the rest follow their group's default curve.
-    /// </summary>
-    /// <summary>
     /// "Give them back": every motherboard header Gust drives with nothing on it goes back to the board (an older setup handed them
     /// over). The board runs them as before Gust; nothing here writes a speed.
     /// </summary>
@@ -334,11 +266,6 @@ public static class TrayCommands
 
     private static FanKey ParseKey(string fanKey) =>
         FanKey.TryParse(fanKey, out var key) ? key : throw new ArgumentException($"bad fan key {fanKey}", nameof(fanKey));
-
-    /// <summary>The groups the global commands change (<see cref="StateView.ControlGroups"/>): never a pump group, nor a graphics-card group without controlled fans.</summary>
-    private static IReadOnlyList<GroupState> GlobalGroups(State current) => StateView.ControlGroups(current);
-
-    private static bool NeedsManualFirst(State current) => current.MaxNow || GlobalGroups(current).Any(g => g.Mode == FanMode.Auto);
 
     private static GroupState Find(State current, string groupId) =>
         current.Groups.FirstOrDefault(g => g.Id == groupId) ?? throw new ArgumentException($"no group {groupId}", nameof(groupId));

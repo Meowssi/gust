@@ -11,21 +11,19 @@ public class TrayTextTests
     [Fact]
     public void Tooltip_ShowsCpuGpuAndMode()
     {
-        var s = TestStates.WithMode(TestStates.Basic() with { CpuC = 54.4, GpuC = 46.6 }, FanMode.Auto);
-        Assert.Equal("CPU 54°C · GPU 47°C · Auto", TrayText.Tooltip(s, watchdogActive: false));
-        Assert.Equal("CPU 54°C · GPU 47°C · Manual", TrayText.Tooltip(TestStates.WithMode(s, FanMode.Manual), false));
-        Assert.Equal("CPU 54°C · GPU 47°C · Max now", TrayText.Tooltip(s with { MaxNow = true }, false));
-        // Groups that disagree: the case group Auto, a custom group with fans Manual.
-        var mixed = TestStates.AddGroup(s, TestStates.Group("ctrl-1", "Controller 1", GroupKind.Custom, FanMode.Manual, 50, "tt|quad-2|1"));
-        Assert.Equal("CPU 54°C · GPU 47°C · Mixed", TrayText.Tooltip(mixed, false));
+        var s = TestStates.WithSpeed(TestStates.Basic() with { CpuC = 54.4, GpuC = 46.6 }, SpeedChoice.Quiet);
+        Assert.Equal("CPU 54°C · GPU 47°C · Quiet", TrayText.Tooltip(s, watchdogActive: false));
+        Assert.Equal("CPU 54°C · GPU 47°C · Full", TrayText.Tooltip(s with { MaxNow = true }, false));
+        // Speeds from an older Gust.
+        Assert.Equal("CPU 54°C · GPU 47°C · Own speeds", TrayText.Tooltip(TestStates.Basic() with { CpuC = 54.4, GpuC = 46.6 }, false));
     }
 
     [Fact]
     public void Tooltip_MissingTemperatures_NoService_Watchdog()
     {
-        var s = TestStates.WithMode(TestStates.Basic() with { CpuC = null, GpuC = double.NaN }, FanMode.Auto);
-        Assert.Equal("CPU -- · GPU -- · Auto", TrayText.Tooltip(s, false));
-        Assert.Equal("CPU -- · GPU -- · Auto · fans 100%", TrayText.Tooltip(s, watchdogActive: true));
+        var s = TestStates.WithSpeed(TestStates.Basic() with { CpuC = null, GpuC = double.NaN }, SpeedChoice.Normal);
+        Assert.Equal("CPU -- · GPU -- · Normal", TrayText.Tooltip(s, false));
+        Assert.Equal("CPU -- · GPU -- · Normal · fans 100%", TrayText.Tooltip(s, watchdogActive: true));
         Assert.Equal("Gust · no service", TrayText.Tooltip(null, false));
         Assert.Equal("Gust · no service · fans 100%", TrayText.Tooltip(null, true));
     }

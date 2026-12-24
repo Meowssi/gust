@@ -71,7 +71,7 @@ internal sealed partial class CaseView : Grid
         {
             // The styles come from the window's resources: this view is not in its tree yet.
             var (chip, preset, panel) = ((Style)resources["Chip"], (Style)resources["Preset"], (Style)resources["PanelBorder"]);
-            _speed = new CaseSpeed(send, lightingClock, chip, preset, panel);
+            _speed = new CaseSpeed(send, chip, preset, panel);
             _lighting = new CaseLighting(send, lightingClock, chip, preset, panel);
             var controls = new StackPanel();
             controls.Children.Add(_speed);
@@ -486,12 +486,10 @@ internal sealed partial class CaseView : Grid
         var lines = new List<string>();
         if (fan is not null)
         {
-            var group = s.Groups.FirstOrDefault(g => g.Name == fan.GroupName);
             lines.Add($"Source: {fan.Source}");
             lines.Add(fan.Stalled ? "Stalled" : fan.Rpm is { } rpm ? $"Speed: {rpm.ToString("N0", CultureInfo.CurrentCulture)} rpm" + (fan.ReportedPercent is { } pc ? $" ({pc}%)" : "") : "Speed: no reading");
             lines.Add($"Group: {fan.GroupName}");
             lines.Add(fan.Controlled ? $"Gust controls it (target {fan.TargetPercent}%)" : "Left alone: its own hardware control runs it");
-            if (group is not null) lines.Add("Curve: " + CurveText(group));
             lines.Add(fan.HasLights ? CaseColours.LightingLine(s, fan.Key) : "No lights");
         }
         // Rebuilt only when the text changes, so a press on "Take out" is not lost to the once-a-second refresh.
@@ -528,11 +526,4 @@ internal sealed partial class CaseView : Grid
         take.Click += (_, _) => _send(st => [.. placed.SelectMany(k => TrayCommands.PlaceFan(st, k, ""))]);
         _detail.Children.Add(take);
     }
-
-    private static string CurveText(GroupState g) => g.Mode switch
-    {
-        FanMode.Manual => $"manual {g.ManualSpeed}%",
-        FanMode.Auto => "follows the " + CaseSpeed.Following(g.Input) + ", " + string.Join(", ", g.Curve.Select(p => $"{p.TempC}° → {p.SpeedPercent}%")),
-        _ => "max",
-    };
 }

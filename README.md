@@ -4,7 +4,7 @@ Fan and lighting control for Windows PCs, in one window: motherboard fans, graph
 
 Its one rule: **when anything goes wrong, every fan Gust controls goes to 100%.**
 
-![The Overview page in the Glass Dark theme: CPU and graphics card temperatures, average fan speed and the fan curve](docs/images/dashboard.png)
+![The Overview page in the Glass Dark theme: CPU and graphics card temperatures, average fan speed and the four speed buttons](docs/images/dashboard.png)
 
 *Pictures on this page are Gust AI with made-up readings.*
 
@@ -28,7 +28,8 @@ Tested on one PC: Riing Quad (`264A:2260`, `264A:2261`) fully; motherboard and g
 
 ## What it does
 
-- **Groups** such as Case fans, Pump and Graphics card. Each is Manual (one speed), Auto (a curve you draw against a temperature) or Max.
+- **Groups** such as Case fans, Pump and Graphics card. Fans you hand over join one.
+- **One speed choice** for every fan Gust controls: Quiet, Normal, Cool or Full. The first three speed up as the CPU or graphics card gets hotter. A pump stays at 100%.
 - **Lighting** for all fans, a group or one fan: effect, colour, brightness and speed.
 - **Temperatures and history:** live readings, a 24-hour graph and a daily temperature log that opens in Excel.
 - **Setup wizard** for what Gust found, your pump, and which fans it may control.

@@ -340,14 +340,14 @@ internal sealed partial class WizardWindow : Window
         if (_state is not { } s) return p;
         var rows = StateView.ChipFans(s, FanSourceIds.Motherboard).Concat(StateView.ChipFans(s, FanSourceIds.GraphicsCard)).Where(r => !r.Gone && r.CanControl).ToList();
         if (rows.Count == 0) { p.Children.Add(Note("No motherboard or graphics card fan can be controlled here.")); return p; }
-        var all = new Button { Content = "Control them all with safe curves", Style = (Style)FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 4) };
+        var all = new Button { Content = "Control them all", Style = (Style)FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 4) };
         all.Click += (_, _) =>
         {
             var pumps = _pumps.ToList();
             _send(st => TrayCommands.HandOverAll(st, pumps));
         };
         p.Children.Add(all);
-        p.Children.Add(Note("Pumps you ticked run at 100%, unless you changed their pump group: then they follow that group. The other fans follow their group's curve, and nothing runs below its floor."));
+        p.Children.Add(Note("The speed you pick on Overview (Quiet, Normal, Cool or Full) runs these fans, and keeps pumps at 100%. Speeds from an older Gust stay until you pick one."));
         foreach (var r in rows)
         {
             var on = r.Controlled && !r.Releasing;

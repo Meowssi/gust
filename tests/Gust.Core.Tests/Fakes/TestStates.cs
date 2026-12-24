@@ -3,6 +3,7 @@ using Gust.Core.Devices;
 using Gust.Core.Fans;
 using Gust.Core.Ipc;
 using Gust.Core.Lighting;
+using Gust.Core.Settings;
 
 namespace Gust.Core.Tests.Fakes;
 
@@ -55,6 +56,17 @@ public static class TestStates
     /// <summary>The state with every non-pump group in <paramref name="mode"/>.</summary>
     public static State WithMode(State s, FanMode mode) =>
         s with { Groups = [.. s.Groups.Select(g => g.Kind == GroupKind.Pump ? g : g with { Mode = mode })] };
+
+    /// <summary>The state once the service has taken <paramref name="choice"/>: every group holds what the choice sets.</summary>
+    public static State WithSpeed(State s, SpeedChoice choice) => s with
+    {
+        MaxNow = false,
+        Groups = [.. s.Groups.Select(g =>
+        {
+            var set = SpeedChoiceRules.Apply(new GroupSettings(g.Id, g.Name, g.Kind, g.Mode, g.ManualSpeed, [.. g.Curve], g.Input), choice);
+            return g with { Mode = set.Mode, ManualSpeed = set.ManualSpeed, Curve = set.Curve, Input = set.Input };
+        })],
+    };
 
     public static ControllerState Controller(string key, params PortState[] ports) =>
         new(key, 0x2260, ControllerFamily.RiingQuad, Tested: true, Gone: false, Stuck: false, ports, FanSourceIds.Thermaltake);

@@ -38,7 +38,7 @@ public sealed partial class GustEngineTests
     [Fact]
     public async Task Gpu_HandedOver_InGpuGroup_FollowsGpuCurve()
     {
-        var (e, card) = await GpuStarted(Manual(40) with { HandedOver = [Gpu1] });
+        var (e, card) = await GpuStarted(CardAuto(Manual(40)) with { HandedOver = [Gpu1] });
         Assert.Equal((100, RequestPriority.Urgent), (card.Writes[0].Percent, card.Writes[0].Priority)); // start: 100% first
         for (var t = 1; t <= 30; t++) await Second(e, gpu: 45);
         Assert.Equal(40, card.LastWrite(1)!.Value.Percent);           // 40% at or below 50 °C
@@ -53,7 +53,7 @@ public sealed partial class GustEngineTests
     [Fact]
     public async Task Gpu_HandedOver_StaleTemperatures_100()
     {
-        var (e, card) = await GpuStarted(Manual(40) with { HandedOver = [Gpu1] });
+        var (e, card) = await GpuStarted(CardAuto(Manual(40)) with { HandedOver = [Gpu1] });
         for (var t = 1; t <= 30; t++) await Second(e, gpu: 45);
         Assert.Equal(40, card.LastWrite(1)!.Value.Percent);
         for (var t = 1; t <= 12; t++) await Second(e, temps: false);

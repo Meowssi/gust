@@ -17,6 +17,9 @@ public sealed partial class GustEngineTests
     private static GustSettings WithGroup(GustSettings s, string id, Func<GroupSettings, GroupSettings> change) =>
         s with { Groups = [.. s.Groups.Select(g => g.Id == id ? change(g) : g)] };
 
+    /// <summary>The graphics card group on its curve (40% at 50 °C, 100% at 80 °C), read at the card.</summary>
+    private static GustSettings CardAuto(GustSettings s) => WithGroup(s, GustSettings.GpuId, g => g with { Mode = FanMode.Auto });
+
     private static Dictionary<string, string> AllPorts(string controller, string group) =>
         Enumerable.Range(1, 5).ToDictionary(p => new FanKey("tt", controller, p).ToString(), _ => group);
 
@@ -46,6 +49,31 @@ public sealed partial class GustEngineTests
         await Second(e);
         AssertPorts(40, RequestPriority.Fan);
         Assert.Equal(30, TotalWrites());
+    }
+
+    [Fact]
+    public async Task SpeedChoice_SetsEveryGroupAtOnce_IsSaved_AndFollowsTheHotterTemperature()
+    {
+        var e = await Started(WithGroup(Manual(40, new() { ["quad-2"] = 70 }), "ctrl-1", g => g with { Mode = FanMode.Auto, Input = GroupInput.Gpu }));
+        e.Apply(new MaxNow(MessageCodec.ProtocolVersion, true));
+        e.Apply(new SetSpeedChoice(MessageCodec.ProtocolVersion, SpeedChoice.Quiet));
+        for (var t = 0; t < 12; t++) await SecondOptionalGpu(e, 45, 40);
+        AssertPorts(30, RequestPriority.Fan);
+        Assert.False(e.BuildState().MaxNow);
+        var saved = _store.Load();
+        Assert.All(saved.Groups, g => Assert.Equal(SpeedChoiceRules.Apply(g, SpeedChoice.Quiet).Mode, g.Mode));
+        Assert.Equal((FanMode.Manual, 100), (saved.Group("pump").Mode, saved.Group("pump").ManualSpeed));
+        Assert.Equal((FanMode.Auto, GroupInput.CpuGpuHotter), (saved.Group("gpu").Mode, saved.Group("gpu").Input));
+
+        for (var t = 0; t < 12; t++) await SecondOptionalGpu(e, 45, 70); // only the card is hot: halfway from 60 to 80
+        AssertPorts(65, RequestPriority.Fan);
+
+        e.Apply(new SetSpeedChoice(MessageCodec.ProtocolVersion, SpeedChoice.Full));
+        await SecondOptionalGpu(e, 45, 40);
+        AssertPorts(100, RequestPriority.Fan);
+
+        e.Apply(new SetSpeedChoice(MessageCodec.ProtocolVersion, (SpeedChoice)9)); // refused
+        Assert.Equal((FanMode.Manual, 100), (_store.Load().Group("case").Mode, _store.Load().Group("case").ManualSpeed));
     }
 
     [Fact]
@@ -225,8 +253,8 @@ public sealed partial class GustEngineTests
     public async Task Groups_GlobalMode_SkipsEmptyGpuGroupOnly()
     {
         // v1 speeds for "ghost" (not connected: ctrl-1 has no fans) and quad-2 (ctrl-2). The gpu group has no fans either.
-        // The empty gpu group keeps its Auto default; the empty custom group ctrl-1 follows the global commands like v1 did.
-        var e = await Started(Manual(40, new() { ["ghost"] = 60, ["quad-2"] = 70 }));
+        // The empty gpu group keeps its own Auto; the empty custom group ctrl-1 follows the global commands like v1 did.
+        var e = await Started(CardAuto(Manual(40, new() { ["ghost"] = 60, ["quad-2"] = 70 })));
         Temps(e);
         await Tick(e);
         e.Apply(new SetMode(MessageCodec.ProtocolVersion, FanMode.Auto));
@@ -235,7 +263,7 @@ public sealed partial class GustEngineTests
         await Second(e);
 
         var saved = _store.Load();
-        Assert.Equal((FanMode.Auto, 100), (saved.Group("gpu").Mode, saved.Group("gpu").ManualSpeed));     // keeps its default
+        Assert.Equal((FanMode.Auto, 100), (saved.Group("gpu").Mode, saved.Group("gpu").ManualSpeed));     // untouched
         Assert.Equal((FanMode.Manual, 50), (saved.Group("ctrl-1").Mode, saved.Group("ctrl-1").ManualSpeed));
         Assert.Equal((FanMode.Manual, 50), (saved.Group("case").Mode, saved.Group("case").ManualSpeed));
         Assert.Equal((FanMode.Manual, 50), (saved.Group("ctrl-2").Mode, saved.Group("ctrl-2").ManualSpeed));
