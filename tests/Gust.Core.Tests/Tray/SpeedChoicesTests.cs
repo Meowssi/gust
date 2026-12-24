@@ -47,6 +47,7 @@ public class SpeedChoicesTests
                  { SetGroupCurve x => x.GroupId, SetGroupInput x => x.GroupId, SetGroupManual x => x.GroupId, SetGroupMode x => x.GroupId, _ => "?" }))
         {
             Assert.IsType<SetGroupMode>(byGroup.Last());
+            if (byGroup.Any(c => c is SetGroupCurve)) Assert.IsType<SetGroupInput>(byGroup.First()); // the hotter temperature before the new curve
             var floor = s.Groups.Single(g => g.Id == byGroup.Key).FloorPercent;
             foreach (var curve in byGroup.OfType<SetGroupCurve>()) Assert.Null(SettingsValidator.ValidateCurve(curve.Points, floor));
             foreach (var manual in byGroup.OfType<SetGroupManual>()) Assert.Equal(100, manual.Percent);
@@ -89,7 +90,12 @@ public class SpeedChoicesTests
         Assert.Equal("Always 100%", SpeedChoices.Hint(SpeedChoice.Full));
         Assert.Equal("Gust is not controlling any fan yet. Switch fans on under Fans.", SpeedChoices.Now(TestStates.Basic()));
 
-        var s = TestStates.Wire(TestStates.WithGroup(TestStates.Basic() with { CpuC = 72.4, GpuC = 47 }, "case", g => g with { FanKeys = ["tt|quad-1|1"] }));
+        var s = TestStates.Wire(TestStates.WithGroup(TestStates.WithSpeed(TestStates.Basic(), SpeedChoice.Normal) with { CpuC = 72.4, GpuC = 47 }, "case", g => g with { FanKeys = ["tt|quad-1|1"] }));
+        // Speeds from an older Gust: no temperature is named, it may not be the one they follow.
+        Assert.Equal("Now: fans at 70%.", SpeedChoices.Now(TestStates.WithGroup(s, "case", g => g with { Input = GroupInput.Cpu })));
+        // A controller with nothing plugged in runs no fan.
+        Assert.Equal("Gust is not controlling any fan yet. Switch fans on under Fans.",
+            SpeedChoices.Now(s with { Controllers = [TestStates.Controller("quad-1", TestStates.Port(1, 0, noFan: true))] }));
         Assert.Equal("Now: CPU 72°, fans at 70%.", SpeedChoices.Now(s));
         Assert.Equal("Now: Graphics card 80°, fans at 70%.", SpeedChoices.Now(s with { GpuC = 80 }));
         Assert.Equal("Now: Graphics card 47°, fans at 70%.", SpeedChoices.Now(s with { CpuC = null }));

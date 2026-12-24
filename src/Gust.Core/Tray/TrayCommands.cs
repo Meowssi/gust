@@ -18,7 +18,8 @@ public static class TrayCommands
 
     /// <summary>
     /// Sets the one speed choice: every group gets it, also those with no fan yet, so a fan handed over later runs the same; pump groups
-    /// go to 100%. A group's curve and speed go before its mode, so a half-sent change never starts a mode with old values. Ends Max now.
+    /// go to 100%. A group's mode goes last, so a half-sent change never starts a mode with old values, and its input goes before its
+    /// curve, so a new curve is never read at the cooler of the two temperatures. Ends Max now.
     /// Everything is sent every time: <paramref name="current"/> may not show a choice made a moment ago, and the last press must win.
     /// </summary>
     public static IReadOnlyList<object> Speed(State current, SpeedChoice choice)
@@ -38,8 +39,8 @@ public static class TrayCommands
             yield return new SetGroupMode(V, g.Id, FanMode.Manual);
             yield break;
         }
-        yield return new SetGroupCurve(V, g.Id, [.. curve]);
         yield return new SetGroupInput(V, g.Id, GroupInput.CpuGpuHotter);
+        yield return new SetGroupCurve(V, g.Id, [.. curve]);
         yield return new SetGroupMode(V, g.Id, FanMode.Auto);
     }
 
