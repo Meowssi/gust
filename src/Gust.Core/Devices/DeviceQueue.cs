@@ -214,7 +214,7 @@ public sealed class DeviceQueue : IDisposable
 
     /// <summary>
     /// Under _gate. An Urgent speed (a fail-safe's 100%) runs before waiting Fan requests, so an older Fan speed for the same port
-    /// would land after it and lower the fan again. Such a write is dropped; the engine sees it as not acknowledged.
+    /// would land after it and lower the fan again. Such a write is dropped; the engine sees it as not acknowledged. One that is not slower stays: it is a second chance.
     /// </summary>
     private void DropStaleSpeeds(byte[] urgent)
     {
@@ -223,7 +223,7 @@ public sealed class DeviceQueue : IDisposable
         {
             var next = node.Next;
             var work = node.Value;
-            if (TtProtocol.IsSetSpeed(work.Reports[0]) && work.Reports[0][3] == urgent[3])
+            if (TtProtocol.IsSetSpeed(work.Reports[0]) && work.Reports[0][3] == urgent[3] && work.Reports[0][5] < urgent[5])
             {
                 fan.Remove(node);
                 work.Node = null;

@@ -250,6 +250,8 @@ public class DeviceQueueTests
         var read = TtProtocol.ReadFan(1, OutLen);
         var full = TtProtocol.SetSpeed(1, 100, OutLen);
         var staleTask = q.RequestAsync(stale, RequestPriority.Fan, true, default);
+        var again = TtProtocol.SetSpeed(1, 100, OutLen);
+        var againTask = q.RequestAsync(again, RequestPriority.Fan, true, default); // an emergency's own 100%: not older news, so it stays
         var otherTask = q.RequestAsync(other, RequestPriority.Fan, true, default);
         var readTask = q.RequestAsync(read, RequestPriority.Fan, true, default);
         var fullTask = q.RequestAsync(full, RequestPriority.Urgent, true, default);
@@ -258,9 +260,10 @@ public class DeviceQueueTests
         finally { hold.Set(); }
         await blocker;
         Assert.NotNull(await fullTask);
+        Assert.NotNull(await againTask);
         Assert.NotNull(await otherTask);
         Assert.NotNull(await readTask);
-        Assert.Equal([full, other, read], t.Writes.Skip(1));
+        Assert.Equal([full, again, other, read], t.Writes.Skip(1));
     }
 
     [Fact]
