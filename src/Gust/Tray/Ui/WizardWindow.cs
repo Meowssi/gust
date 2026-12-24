@@ -154,8 +154,11 @@ internal sealed partial class WizardWindow : Window
         if (!changed || !IsLoaded || Steps[Step].Kind is not (Kind.Found or Kind.Case or Kind.Pumps or Kind.HandOver)) return;
         // The keyboard stays on the same switch.
         var key = (System.Windows.Input.Keyboard.FocusedElement as FrameworkElement)?.Tag as string;
+        var at = (_body.Content as ScrollViewer)?.VerticalOffset ?? 0;
         ShowStep(Step);
-        if (key is not null) (_body.Content as StackPanel)?.Children.OfType<CheckBox>().FirstOrDefault(b => b.Tag as string == key)?.Focus();
+        if (_body.Content is not ScrollViewer { Content: StackPanel step } scroll) return;
+        scroll.ScrollToVerticalOffset(at);
+        if (key is not null) step.Children.OfType<CheckBox>().FirstOrDefault(b => b.Tag as string == key)?.Focus();
     }
 
     private string _signature = "";
@@ -182,6 +185,12 @@ internal sealed partial class WizardWindow : Window
             Kind.HandOver => HandOver(),
             _ => Lighting(),
         };
+        // A long list scrolls: every switch that Next confirms can be seen. "Place your fans" sizes itself to the window.
+        if (_body.Content is StackPanel list)
+        {
+            _body.Content = null;
+            _body.Content = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        }
         if (_state is { } s) UpdateCaseView(s);
     }
 
@@ -296,12 +305,15 @@ internal sealed partial class WizardWindow : Window
         {
             var box = new CheckBox { Content = $"{r.Name}" + (r.Rpm is { } rpm ? $"  ·  {rpm:N0} rpm" : "  ·  no reading"), Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 12, 0, 0), IsChecked = _pumps.Contains(r.FanKey), Tag = r.FanKey };
             box.SetResourceReference(ForegroundProperty, "Text");
-            var key = r.FanKey;
+            var (key, name) = (r.FanKey, r.Name);
             // Ticking puts the header in the Pump group now (70% floor); unticking puts it back in Case fans. Nothing is handed over here.
             box.Click += (_, _) =>
             {
                 var on = box.IsChecked == true;
-                if (!on && _state is { } now && StateView.PumpLeavesPumpGroup(now, key, GustSettings.CaseId) && !_ask(TrayText.PumpMoveWarning)
+                if (!on && _state is { } now
+                    // A move just sent may not be in the state yet: a header named like a pump is then asked about all the same.
+                    && (StateView.PumpLeavesPumpGroup(now, key, GustSettings.CaseId) || _movedHeaders.Contains(key) && PumpGuess.NamedLikePump(name))
+                    && !_ask(TrayText.PumpMoveWarning)
                     || !_send(st => TrayCommands.SetPump(st, key, on, _movedHeaders.Contains(key))))
                 {
                     box.IsChecked = !on; // kept, or not sent: the switch shows what is true

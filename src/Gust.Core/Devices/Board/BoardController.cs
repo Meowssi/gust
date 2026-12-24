@@ -36,7 +36,6 @@ public sealed class BoardController : IReleasableFanController
     private readonly List<Request> _urgent = [];
     private readonly List<Request> _fan = [];
     private readonly Thread _worker;
-    private readonly Action? _noFans;
 
     private volatile bool _disposed; // written under _q
     private volatile bool _sealed;
@@ -48,11 +47,9 @@ public sealed class BoardController : IReleasableFanController
     private IReadOnlyList<BoardHeader>? _headers;
     private TimeSpan? _lastRefresh;
 
-    /// <param name="noFans">Called (from the worker) when a read answers but lists no fans, so that the source looks at the chip again.</param>
-    public BoardController(ControllerInfo info, IBoardChip chip, object gate, IClock clock, Action? noFans = null)
+    public BoardController(ControllerInfo info, IBoardChip chip, object gate, IClock clock)
     {
         Info = info;
-        _noFans = noFans;
         _chip = chip;
         _gate = gate;
         _clock = clock;
@@ -293,7 +290,6 @@ public sealed class BoardController : IReleasableFanController
             return h;
         var fresh = Call(_chip.Refresh);
         _headers = fresh;
-        if (fresh.Count == 0) _noFans?.Invoke();
         _lastRefresh = _clock.Now;
         return fresh;
     }

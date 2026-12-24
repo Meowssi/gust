@@ -488,6 +488,8 @@ internal sealed class CurveEditor : FrameworkElement
             {
                 _points.Add(new CurvePoint(t, s));
                 _points.Sort((a, b) => a.TempC.CompareTo(b.TempC));
+                _picked = _points.FindIndex(q => q.TempC == t); // the keyboard goes on from the new point
+                Describe();
                 Edited?.Invoke();
                 InvalidateVisual();
             }
@@ -506,6 +508,7 @@ internal sealed class CurveEditor : FrameworkElement
         {
             var (t, s) = FromScreen(pt);
             Move(_drag, t, s);
+            Describe();
             InvalidateVisual();
             return;
         }
@@ -533,6 +536,9 @@ internal sealed class CurveEditor : FrameworkElement
         var i = HitTest(e.GetPosition(this));
         if (i < 0 || _points.Count <= MinPoints) return;
         _points.RemoveAt(i);
+        if (i < _picked) _picked--; // still the same point
+        _picked = Math.Min(_picked, _points.Count - 1);
+        Describe();
         Edited?.Invoke();
         InvalidateVisual();
         e.Handled = true;
