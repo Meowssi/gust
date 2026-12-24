@@ -15,6 +15,9 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+#if GUST_AI
+        Gust.Ai.PackedFiles.RegisterLibraries();
+#endif
         if (args.Length == 0) return RunTray(new HidDiscovery(), TrayApp.DefaultLogDirectory);
 #if DEBUG
         // Debug builds only, never shipped: the tray with no controllers (its watchdog can write to nothing) and its

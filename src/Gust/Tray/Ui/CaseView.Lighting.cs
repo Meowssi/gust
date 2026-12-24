@@ -28,7 +28,7 @@ internal sealed class CaseLighting : Border
     private readonly Button _follow = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _controls = new();
     private readonly Dictionary<LightEffect, RadioButton> _effects = [];
-    private readonly List<Border> _swatches = [];
+    private readonly List<Button> _swatches = [];
     private readonly CommitSlider _brightness, _speed;
     private readonly TextBlock _brightnessValue = new(), _speedValue = new();
     private readonly string _radioGroup = "case-lighting-" + Guid.NewGuid().ToString("N"); // radio groups are shared per window
@@ -67,7 +67,7 @@ internal sealed class CaseLighting : Border
         }
 
         var colours = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-        foreach (var color in DashboardWindow.SwatchColors) colours.Children.Add(Swatch(color));
+        foreach (var color in ColourDot.Choices) colours.Children.Add(Swatch(color));
         var custom = new Button { Content = "Custom…", Style = preset };
         custom.Click += (_, _) => PickCustom();
         colours.Children.Add(custom);
@@ -131,7 +131,7 @@ internal sealed class CaseLighting : Border
         {
             var c = (Color)swatch.Tag;
             var on = !nothing && looks.All(l => l.Color == new Rgb(c.R, c.G, c.B));
-            swatch.SetResourceReference(Border.BorderBrushProperty, on ? "Text" : "Line");
+            swatch.SetResourceReference(BorderBrushProperty, on ? "Text" : "Line");
         }
         _brightness.ShowServiceValue(shown.BrightnessPercent);
         _brightnessValue.Text = $"{_brightness.Value}%";
@@ -218,22 +218,10 @@ internal sealed class CaseLighting : Border
         Change(l => l with { Color = new Rgb(picked.R, picked.G, picked.B) });
     }
 
-    private Border Swatch(Color color)
+    private Button Swatch((Color Color, string Name) choice)
     {
-        var dot = new Border
-        {
-            Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 8, 4), BorderThickness = new Thickness(2),
-            Background = Palette.Brush(color), BorderBrush = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, Tag = color,
-            ToolTip = $"#{color.R:X2}{color.G:X2}{color.B:X2}",
-        };
-        // A click is a press and a release on the same swatch.
-        dot.MouseLeftButtonDown += (_, e) => { dot.CaptureMouse(); e.Handled = true; };
-        dot.MouseLeftButtonUp += (_, e) =>
-        {
-            var inside = dot.IsMouseCaptured && new Rect(dot.RenderSize).Contains(e.GetPosition(dot));
-            dot.ReleaseMouseCapture();
-            if (inside) Change(l => l with { Color = new Rgb(color.R, color.G, color.B) });
-        };
+        var c = choice.Color;
+        var dot = ColourDot.Make(choice, 28, new Thickness(0, 0, 8, 4), () => Change(l => l with { Color = new Rgb(c.R, c.G, c.B) }));
         _swatches.Add(dot);
         return dot;
     }

@@ -294,12 +294,32 @@ public static class TrayCommands
         return [.. StateView.BoardFans(current).Where(r => r.NoFan && r.Controlled && !r.Releasing && !r.Gone).Select(r => (object)new SetHandedOver(V, r.FanKey, false))];
     }
 
+    /// <summary>
+    /// The setup's Pumps step is confirmed: every ticked header goes in the Pump group (70% floor), the ones Gust ticked by itself
+    /// too, or they would later run as case fans. Nothing for a header already in a pump group (which may be the user's own) or no longer
+    /// there; nothing is handed over.
+    /// </summary>
+    public static IReadOnlyList<object> ConfirmPumps(State current, IReadOnlyCollection<string> pumpKeys) =>
+        [.. pumpKeys.Where(key => StateView.ChipFan(current, key) is { Gone: false }).SelectMany(key => SetPump(current, key, pump: true))];
+
+    /// <summary>One header ticked or unticked as a pump: into the Pump group, or out of its pump group to Case fans. Nothing when it is right already.</summary>
+    /// <param name="alreadyMoved">The setup moved this header before: <paramref name="current"/> may not show it yet, so the move is always sent.</param>
+    public static IReadOnlyList<object> SetPump(State current, string fanKey, bool pump, bool alreadyMoved = false)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (alreadyMoved) return [new SetFanGroup(V, ParseKey(fanKey).ToString(), pump ? GustSettings.PumpId : GustSettings.CaseId)];
+        var inPump = current.Groups.Any(g => g.Kind == GroupKind.Pump && g.FanKeys.Contains(fanKey, StringComparer.Ordinal));
+        return pump == inPump ? [] : MoveFan(current, fanKey, pump ? GustSettings.PumpId : GustSettings.CaseId);
+    }
+
+    /// <summary>
+    /// The setup's "Control them all": the ticked pumps go in the Pump group, then every header and graphics card fan that has a fan on
+    /// it is handed over, except one named like a pump that was not ticked.
+    /// </summary>
     public static IReadOnlyList<object> HandOverAll(State current, IReadOnlyCollection<string> pumpKeys)
     {
         ArgumentNullException.ThrowIfNull(current);
-        var commands = new List<object>();
-        foreach (var key in pumpKeys)
-            commands.AddRange(MoveFan(current, key, GustSettings.PumpId));
+        var commands = new List<object>(ConfirmPumps(current, pumpKeys));
         foreach (var source in new[] { FanSourceIds.Motherboard, FanSourceIds.GraphicsCard })
             foreach (var row in StateView.ChipFans(current, source))
             {

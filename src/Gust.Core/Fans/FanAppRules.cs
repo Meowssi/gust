@@ -9,12 +9,4 @@ public static class FanAppRules
         var names = new HashSet<string>(runningProcessNames.Where(n => n is not null), StringComparer.OrdinalIgnoreCase);
         return [.. KnownFanApps.All.Where(a => a.ProcessNames.Any(names.Contains))];
     }
-
-    /// <summary>The running apps Gust closes on its own: only ids in <paramref name="autoClose"/>.</summary>
-    public static IReadOnlyList<KnownFanApp> ToClose(IReadOnlyList<KnownFanApp> running, IReadOnlyCollection<string> autoClose)
-    {
-        ArgumentNullException.ThrowIfNull(running);
-        ArgumentNullException.ThrowIfNull(autoClose);
-        return [.. running.Where(a => autoClose.Contains(a.Id))];
-    }
 }

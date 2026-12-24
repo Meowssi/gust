@@ -75,6 +75,8 @@ public sealed class TempLog
                 var local = _toLocal(_pending[0].Utc);
                 var path = PathFor(local);
                 var newDay = path != _path;
+                // Opened first: while another app holds the file, the waiting rows (up to a day's) are not turned into text for nothing.
+                using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
                 var columns = _columns;
                 var text = new StringBuilder();
                 var n = 0;
@@ -88,7 +90,6 @@ public sealed class TempLog
                     columns = cols;
                     text.Append(Line(r, rowLocal)).Append(NewLine);
                 }
-                using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
                 using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
                 {
                     opened = true;

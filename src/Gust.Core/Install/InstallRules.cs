@@ -112,7 +112,7 @@ public sealed class InstallState
         var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(tmp, json);
+            Settings.DurableFile.WriteAllText(tmp, json);
             File.Move(tmp, path, overwrite: true);
         }
         catch

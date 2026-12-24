@@ -57,6 +57,49 @@ public class WizardRulesTests
     }
 
     [Fact]
+    public void ConfirmPumps_SendsEveryTickedHeader_TheOnesGustTickedToo()
+    {
+        var s = WithBoard();
+        var ticked = PumpGuess.Suspects(s, coolerIsLiquid: true); // ticked for the user, who only presses Next
+        var cmds = TrayCommands.ConfirmPumps(s, ticked);
+        Assert.Equal(["mb|/lpc/n/0|0", "mb|/lpc/n/0|1"], cmds.Cast<SetFanGroup>().Select(c => c.FanKey));
+        Assert.All(cmds.Cast<SetFanGroup>(), c => Assert.Equal(GustSettings.PumpId, c.GroupId));
+        var saved = TestStates.WithGroup(s, "pump", g => g with { FanKeys = [.. ticked] });
+        Assert.Empty(TrayCommands.ConfirmPumps(saved, ticked));
+        // A pump group of the user's own is left as it is, and so is a header whose board has gone.
+        var own = s with { Groups = [.. s.Groups, TestStates.Group("mine", "My pump", GroupKind.Pump, FanMode.Manual, 80, [.. ticked])] };
+        Assert.Empty(TrayCommands.ConfirmPumps(own, ticked));
+        Assert.Empty(TrayCommands.ConfirmPumps(s with { Controllers = [.. s.Controllers.Select(c => c with { Gone = true })] }, ticked));
+    }
+
+    [Fact]
+    public void SetPump_Untick_LeavesOnlyAPumpGroup()
+    {
+        const string key = "mb|/lpc/n/0|1";
+        var s = WithBoard();
+        Assert.Empty(TrayCommands.SetPump(s, key, false)); // in no pump group: its own group is not touched
+        var inPump = TestStates.WithGroup(s, "pump", g => g with { FanKeys = [key] });
+        Assert.Equal([new SetFanGroup(MessageCodec.ProtocolVersion, key, GustSettings.CaseId)], TrayCommands.SetPump(inPump, key, false));
+        Assert.Empty(TrayCommands.SetPump(inPump, key, true));
+        // Unticked and ticked again before the next state: this state still shows the old group, but the second move must be sent.
+        Assert.Equal([new SetFanGroup(MessageCodec.ProtocolVersion, key, GustSettings.PumpId)], TrayCommands.SetPump(inPump, key, true, alreadyMoved: true));
+        Assert.True(StateView.PumpLeavesPumpGroup(inPump, key, GustSettings.CaseId)); // so the setup asks first
+        var aio = inPump with { Controllers = [.. inPump.Controllers.Select(c => c with { Ports = [.. c.Ports.Select(p => p.Port == 1 ? p with { Name = "AIO" } : p)] })] };
+        Assert.True(StateView.PumpLeavesPumpGroup(aio, key, GustSettings.CaseId));
+    }
+
+    [Fact]
+    public void HandBackQuestion_OnlyForAFanGustRuns()
+    {
+        var s = TrayCommandsBoardTests.Board();
+        const string chip = "mb|/lpc/nct6687d/0|";
+        Assert.Equal(TrayText.HandBackWarning(pump: true), TrayText.HandBackQuestion(StateView.ChipFan(s, chip + "1")));
+        Assert.Null(TrayText.HandBackQuestion(StateView.ChipFan(s, chip + "0"))); // left alone already
+        Assert.Null(TrayText.HandBackQuestion(StateView.ChipFan(s, chip + "9")));
+        Assert.Null(TrayText.HandBackQuestion(StateView.ChipFan(s, "not a key")));
+    }
+
+    [Fact]
     public void HandOverAll_PumpsToPumpGroup_ThenHandsOverEveryControllableFan()
     {
         var cmds = TrayCommands.HandOverAll(WithBoard(), ["mb|/lpc/n/0|1"]);

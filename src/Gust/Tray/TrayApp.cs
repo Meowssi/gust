@@ -292,16 +292,18 @@ internal sealed class TrayApp : ApplicationContext
         SendAll(build(s));
     }
 
-    private void SendAll(IReadOnlyList<object> commands)
+    /// <summary>False when a command could not be queued; the ones after it are then not sent.</summary>
+    private bool SendAll(IReadOnlyList<object> commands)
     {
         foreach (var command in commands)
         {
             if (!_pipe.Send(command))
             {
                 _log.Error($"Could not send {command.GetType().Name}: not connected to the service");
-                return; // the rest depend on it (setMode comes before the speed)
+                return false; // the rest depend on it (setMode comes before the speed)
             }
         }
+        return true;
     }
 
     private void ShowWindow()

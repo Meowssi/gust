@@ -33,8 +33,11 @@ internal sealed class AiCaseWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly System.Diagnostics.Stopwatch _elapsed = new();
     private CancellationTokenSource? _running;
+    private bool _unused;   // an answer is shown and was not used
+    private bool _closeNow;
+    private string _given = ""; // the list the setup put in the box
 
-    public AiCaseWindow(AiKeyStore keys, Func<Func<State, IReadOnlyList<object>>, bool> send, ResourceDictionary theme, FileLog log, string pasted)
+    public AiCaseWindow(AiKeyStore keys, Func<Func<State, IReadOnlyList<object>>, bool> send, Func<string, bool> ask, ResourceDictionary theme, FileLog log, string pasted)
     {
         _keys = keys;
         _send = send;
@@ -62,6 +65,7 @@ internal sealed class AiCaseWindow : Window
         p.Children.Add(Head("Your parts list"));
         p.Children.Add(Words("On PCPartPicker, copy the list as text and paste it here. A link will not work."));
         _list.Text = pasted;
+        _given = _list.Text;
         _list.Margin = new Thickness(0, 8, 0, 0);
         p.Children.Add(_list);
 
@@ -98,8 +102,35 @@ internal sealed class AiCaseWindow : Window
             ShowKeyStatus(why ?? "The key was deleted from this PC.");
         };
         _timer.Tick += (_, _) => _status.Text = $"Asking Claude… {_elapsed.Elapsed.TotalSeconds:0} s. This can take a few minutes.";
+        Closing += (_, e) =>
+        {
+            if (_closeNow || CloseQuestion is not { } question) return;
+            e.Cancel = true; // asked once this close is called off: a question inside it would block the whole tray from closing
+            Dispatcher.BeginInvoke(() => { if (ask(question)) { _closeNow = true; Close(); } });
+        };
         Closed += (_, _) => { _running?.Cancel(); _timer.Stop(); };
+        System.Windows.Automation.AutomationProperties.SetName(_key, "Claude API key");
+        System.Windows.Automation.AutomationProperties.SetName(_list, "Parts list");
         ShowKeyStatus(null);
+    }
+
+    /// <summary>What to ask before this window closes: it would stop a request, or throw an answer away, that the user pays for. Null: nothing to lose.</summary>
+    internal string? CloseQuestion =>
+        _running is not null ? "Gust is still waiting for Claude's answer. Closing now stops it, and the request may still be charged to your key.\n\nClose anyway?"
+        : _unused ? "You have not used the model Claude made. Closing throws it away, and making it again is charged again.\n\nClose anyway?"
+        : null;
+
+    /// <summary>The next close goes through without the question (it was answered already, or Gust is quitting).</summary>
+    internal void CloseWithoutAsking() => _closeNow = true;
+
+    /// <summary>The setup asked for this window again with a list: it goes in the box, unless the list there was edited here, Claude is reading the list
+    /// there or its unused answer is on show: that answer belongs to the list beside it.</summary>
+    internal void UseList(string pasted)
+    {
+        var edited = _list.Text.Trim().Length > 0 && _list.Text != _given;
+        if (edited || _running is not null || _unused || pasted.Trim().Length == 0) return;
+        _list.Text = pasted;
+        _given = _list.Text;
     }
 
     private void ShowKeyStatus(string? first)
@@ -130,6 +161,7 @@ internal sealed class AiCaseWindow : Window
     {
         if (_running is not null) return;
         _result.Children.Clear();
+        _unused = false;
         var pasted = _list.Text;
         if (AiParts.Prepare(pasted, out _) is { } bad) { _status.Text = bad; return; } // before the key, and before any call
         if (TakeKey() is not { } key) return;
@@ -148,6 +180,7 @@ internal sealed class AiCaseWindow : Window
             var result = await Task.Run(() => AiCaseBuilder.BuildAsync(client, pasted, cancel.Token), cancel.Token);
             _timer.Stop();
             ShowResult(result);
+            _unused = result.Design is not null;
             if (result.Design is not null) _log.Info($"AI case: got a model with {result.Design.Mounts.Count} fan positions");
             else _log.Error($"AI case: no model ({result.LogText ?? "refused before sending"})");
         }
@@ -188,8 +221,8 @@ internal sealed class AiCaseWindow : Window
         var use = new Button { Content = "Use this model", Style = TryFindResource("Primary") as Style, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
         use.Click += (_, _) =>
         {
-            if (_send(s => TrayCommands.UseDesign(s, d))) Close();
-            else _status.Text = "Not saved; your case is as it was. If you did not choose No, Gust could not reach its service or refused the model.";
+            if (_send(s => TrayCommands.UseDesign(s, d))) { _unused = false; Close(); }
+            else _status.Text = "Not saved, or not all of it: you chose No, Gust could not reach its service, or it refused the model. Look at your case in the 3D view before you try again.";
         };
         _result.Children.Add(use);
         Dispatcher.BeginInvoke(use.BringIntoView, DispatcherPriority.Loaded);

@@ -135,7 +135,18 @@ internal sealed partial class CaseView : Grid
     public void Update(State state)
     {
         _state = state;
+        IsEnabled = true;
         Refresh(force: false);
+    }
+
+    /// <summary>The service is gone: the last speeds are not live, so the fans stop turning and nothing can be changed until the next state.</summary>
+    public void OnDisconnected()
+    {
+        if (_state is null) return;
+        _state = null;
+        IsEnabled = false;
+        _hint.Text = "Not connected to the Gust service. This is the last thing it said.";
+        UpdateRunning();
     }
 
     // ---- Running only while on screen ----
@@ -155,7 +166,7 @@ internal sealed partial class CaseView : Grid
 
     private void UpdateRunning()
     {
-        var moving = OnScreen && SystemParameters.ClientAreaAnimation;
+        var moving = OnScreen && _state is not null && SystemParameters.ClientAreaAnimation;
         _stage.SetRunning(moving);
         // Colours are re-sent between states only while a look moves.
         if (moving && _state is { } s && CaseColours.AnyAnimated(s)) _animate.Start(); else _animate.Stop();
@@ -432,7 +443,16 @@ internal sealed partial class CaseView : Grid
         DockPanel.SetDock(where, Dock.Right);
         row.Children.Add(where);
         row.Children.Add(name);
-        var chip = new Border { Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 4), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Child = row, Tag = fan.Key };
+        var chip = new Border { Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 4), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Child = row, Tag = fan.Key, Focusable = true };
+        chip.SetResourceReference(FocusVisualStyleProperty, "FocusRing");
+        chip.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Enter or Key.Space)) return;
+            e.Handled = true;
+            Pick([fan.Key], Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            // Picking builds the list again: the keyboard stays on the same fan.
+            _side.Children.OfType<Border>().FirstOrDefault(b => b.Tag as string == fan.Key)?.Focus();
+        };
         chip.SetResourceReference(Border.BackgroundProperty, selected ? "IceSoft" : "Raised");
         chip.SetResourceReference(Border.BorderBrushProperty, selected ? "Ice" : "Line");
         // The outline lights up under the mouse, so a row reads as something to click.

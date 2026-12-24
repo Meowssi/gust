@@ -46,6 +46,7 @@ internal sealed partial class WizardWindow : Window
     public static readonly string[] StepNames = [.. Steps.Select(s => s.Name)];
 
     private readonly Func<Func<State, IReadOnlyList<object>>, bool> _send;
+    private readonly Func<string, bool> _ask;
     private readonly Action _done;
     private readonly ContentControl _body = new();
     private readonly TextBlock _title = new();
@@ -57,8 +58,11 @@ internal sealed partial class WizardWindow : Window
     private PartList _parts = PartList.Empty;
     private CaseMatch? _match;
     private readonly HashSet<string> _pumps = new(StringComparer.Ordinal);
-    private bool _pumpsChosen;
-    private string _pasted = "";
+    private readonly HashSet<string> _seenHeaders = new(StringComparer.Ordinal); // the headers Gust has made its pump guess for
+    private readonly HashSet<string> _movedHeaders = new(StringComparer.Ordinal); // the headers the Pumps step has sent a move for
+    private readonly HashSet<string> _switched = new(StringComparer.Ordinal); // the headers whose switch the user pressed: never guessed again
+    private string _pasted = ""; // the list last read
+    private string _draft = "";  // what is in the box, kept when the step is left
 
     public int Step { get; private set; }
 
@@ -67,9 +71,10 @@ internal sealed partial class WizardWindow : Window
     partial void DropCaseView();
     partial void UpdateCaseView(State s);
 
-    public WizardWindow(Func<Func<State, IReadOnlyList<object>>, bool> send, ResourceDictionary theme, Action done)
+    public WizardWindow(Func<Func<State, IReadOnlyList<object>>, bool> send, Func<string, bool> ask, ResourceDictionary theme, Action done)
     {
         _send = send;
+        _ask = ask;
         _done = done;
         Title = "Set up your fans";
         Width = 1040; Height = 780; MinWidth = 900; MinHeight = 640;
@@ -124,6 +129,14 @@ internal sealed partial class WizardWindow : Window
         {
             // Leaving the case step with the case not saved yet saves the one shown (placing fans needs it).
             if (Steps[Step].Kind == Kind.Case) SaveShownCase();
+            // Next confirms the ticks, the ones Gust made too. Not sent: stay here, or a pump could later run as a case fan.
+            if (Steps[Step].Kind == Kind.Pumps && _pumps.Count > 0 && !_send(st => TrayCommands.ConfirmPumps(st, _pumps)))
+            {
+                _stepText.Text = "Your pumps were not saved: Gust could not reach its service. Press Next to try again, or skip setup.";
+                _stepText.SetResourceReference(TextBlock.ForegroundProperty, "Hot");
+                return;
+            }
+            if (Steps[Step].Kind == Kind.Pumps) _movedHeaders.UnionWith(_pumps);
             if (Step == StepNames.Length - 1) Close(); else ShowStep(Step + 1);
         };
         _skip.Click += (_, _) => Close();
@@ -138,7 +151,16 @@ internal sealed partial class WizardWindow : Window
         var changed = sig != _signature;
         _signature = sig;
         // The steps that show counts, the case or switches are redrawn when those change (not every second: that would eat a click).
-        if (changed && IsLoaded && Steps[Step].Kind is Kind.Found or Kind.Case or Kind.HandOver) ShowStep(Step);
+        if (!changed || !IsLoaded || Steps[Step].Kind is not (Kind.Found or Kind.Case or Kind.Pumps or Kind.HandOver)) return;
+        // The keyboard stays on the same switch.
+        var key = (System.Windows.Input.Keyboard.FocusedElement as FrameworkElement)?.Tag as string;
+        var at = (_body.Content as ScrollViewer)?.VerticalOffset ?? 0;
+        ShowStep(Step);
+        if (_body.Content is not ScrollViewer { Content: StackPanel step } scroll) return;
+        scroll.ScrollToVerticalOffset(at);
+        // Once it is on screen: before that nothing can take the keyboard.
+        if (key is not null && step.Children.OfType<CheckBox>().FirstOrDefault(b => b.Tag as string == key) is { } same)
+            same.Loaded += (_, _) => same.Focus();
     }
 
     private string _signature = "";
@@ -150,6 +172,7 @@ internal sealed partial class WizardWindow : Window
         DropCaseView();
         _title.Text = StepNames[Step];
         _stepText.Text = $"Step {Step + 1} of {StepNames.Length}. You can skip at any step; skipping leaves motherboard and graphics card fans on their own control.";
+        _stepText.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         _back.IsEnabled = Step > 0;
         _next.Content = Step == StepNames.Length - 1 ? "Done" : "Next";
         _body.Content = Steps[Step].Kind switch
@@ -164,6 +187,12 @@ internal sealed partial class WizardWindow : Window
             Kind.HandOver => HandOver(),
             _ => Lighting(),
         };
+        // A long list scrolls: every switch that Next confirms can be seen. "Place your fans" sizes itself to the window.
+        if (_body.Content is StackPanel list)
+        {
+            _body.Content = null;
+            _body.Content = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        }
         if (_state is { } s) UpdateCaseView(s);
     }
 
@@ -197,17 +226,21 @@ internal sealed partial class WizardWindow : Window
 #else
         p.Children.Add(Note("Optional. Paste the text of your PCPartPicker list (the list page's text export). Nothing is sent anywhere: Gust only reads what you paste, to guess your cooler."));
 #endif
-        var box = new TextBox { AcceptsReturn = true, Height = 200, Margin = new Thickness(0, 12, 0, 0), Text = _pasted, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = 13, TextWrapping = TextWrapping.NoWrap };
+        var box = new TextBox { AcceptsReturn = true, Height = 200, Margin = new Thickness(0, 12, 0, 0), Text = _draft, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = 13, TextWrapping = TextWrapping.NoWrap };
         box.SetResourceReference(BackgroundProperty, "Raised");
         box.SetResourceReference(ForegroundProperty, "Text");
         box.SetResourceReference(Border.BorderBrushProperty, "Line");
+        box.TextChanged += (_, _) => _draft = box.Text;
+        System.Windows.Automation.AutomationProperties.SetName(box, "Parts list");
         p.Children.Add(box);
         var result = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         var read = new Button { Content = "Read my list", Style = (Style)FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
         read.Click += (_, _) =>
         {
             _pasted = box.Text;
-            _pumpsChosen = false; // a new list can change which headers look like pumps
+            // The guesses are made again; what the user switched stays.
+            _pumps.RemoveWhere(k => !_switched.Contains(k));
+            _seenHeaders.RemoveWhere(k => !_switched.Contains(k)); // a new list can change which headers look like pumps
             _parts = PartListParser.Parse(_pasted);
             _match = _parts.Case is { } c ? CaseFinder.Match(c.Name) : null;
             ShowResult(result);
@@ -217,7 +250,7 @@ internal sealed partial class WizardWindow : Window
         read.Margin = new Thickness(0);
         row.Children.Add(read);
         var ai = new Button { Content = "Build my case with AI…", Style = (Style)FindResource("Ghost"), Margin = new Thickness(10, 0, 0, 0) };
-        ai.Click += (_, _) => { _pasted = box.Text; BuildWithAi(); };
+        ai.Click += (_, _) => BuildWithAi();
         row.Children.Add(ai);
         p.Children.Add(row);
 #else
@@ -266,22 +299,33 @@ internal sealed partial class WizardWindow : Window
         if (_state is not { } s) return p;
         var rows = StateView.BoardFans(s).Where(r => !r.Gone).ToList();
         if (rows.Count == 0) { p.Children.Add(Note("No motherboard fan headers found.")); return p; }
-        if (!_pumpsChosen)
-        {
-            _pumpsChosen = true;
-            foreach (var k in PumpGuess.Suspects(s, _parts.CoolerIsLiquid)) _pumps.Add(k);
-        }
+        // Each header is guessed once, also one that turns up while the step is open; after that the user's switch decides.
+        var suspects = PumpGuess.Suspects(s, _parts.CoolerIsLiquid);
+        foreach (var r in rows)
+            if (_seenHeaders.Add(r.FanKey) && suspects.Contains(r.FanKey)) _pumps.Add(r.FanKey);
         foreach (var r in rows)
         {
-            var box = new CheckBox { Content = $"{r.Name}" + (r.Rpm is { } rpm ? $"  ·  {rpm:N0} rpm" : "  ·  no reading"), Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 12, 0, 0), IsChecked = _pumps.Contains(r.FanKey) };
+            var box = new CheckBox { Content = $"{r.Name}" + (r.Rpm is { } rpm ? $"  ·  {rpm:N0} rpm" : "  ·  no reading"), Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 12, 0, 0), IsChecked = _pumps.Contains(r.FanKey), Tag = r.FanKey };
             box.SetResourceReference(ForegroundProperty, "Text");
-            var key = r.FanKey;
+            var (key, name) = (r.FanKey, r.Name);
             // Ticking puts the header in the Pump group now (70% floor); unticking puts it back in Case fans. Nothing is handed over here.
             box.Click += (_, _) =>
             {
                 var on = box.IsChecked == true;
+                if (!on && _state is { } now
+                    // A move just sent may not be in the state yet: a header named like a pump is then asked about all the same.
+                    && (StateView.PumpLeavesPumpGroup(now, key, GustSettings.CaseId) || _movedHeaders.Contains(key) && PumpGuess.NamedLikePump(name))
+                    && !_ask(TrayText.PumpMoveWarning)
+                    || !_send(st => TrayCommands.SetPump(st, key, on, _movedHeaders.Contains(key))))
+                {
+                    box.IsChecked = !on; // kept, or not sent: the switch shows what is true
+                    return;
+                }
+                _movedHeaders.Add(key);
+                _switched.Add(key);
                 if (on) _pumps.Add(key); else _pumps.Remove(key);
-                _send(st => TrayCommands.MoveFan(st, key, on ? Gust.Core.Settings.GustSettings.PumpId : Gust.Core.Settings.GustSettings.CaseId));
+                // The step may have been drawn again behind the question, with the old choice.
+                if (!box.IsLoaded && Steps[Step].Kind == Kind.Pumps) ShowStep(Step);
             };
             p.Children.Add(box);
         }
@@ -303,18 +347,21 @@ internal sealed partial class WizardWindow : Window
             _send(st => TrayCommands.HandOverAll(st, pumps));
         };
         p.Children.Add(all);
-        p.Children.Add(Note("Pumps you ticked run at 100% manual. The other fans follow their group's curve, and nothing runs below its floor."));
+        p.Children.Add(Note("Pumps you ticked run at 100%, unless you changed their pump group: then they follow that group. The other fans follow their group's curve, and nothing runs below its floor."));
         foreach (var r in rows)
         {
             var on = r.Controlled && !r.Releasing;
-            var box = new CheckBox { Content = $"{r.Name}" + (_pumps.Contains(r.FanKey) ? "  (pump)" : ""), Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 12, 0, 0), IsChecked = on };
+            var box = new CheckBox { Content = $"{r.Name}" + (_pumps.Contains(r.FanKey) ? "  (pump)" : ""), Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 12, 0, 0), IsChecked = on, Tag = r.FanKey };
             box.SetResourceReference(ForegroundProperty, "Text");
             var key = r.FanKey;
             box.Click += (_, _) =>
             {
                 var want = box.IsChecked == true;
                 var pump = _pumps.Contains(key);
-                _send(st => want && pump ? [.. TrayCommands.MoveFan(st, key, Gust.Core.Settings.GustSettings.PumpId), .. TrayCommands.HandOver(st, key, true)] : TrayCommands.HandOver(st, key, want));
+                // Giving a fan back asks first, as the main window does.
+                if (!want && _state is { } now && TrayText.HandBackQuestion(StateView.ChipFan(now, key)) is { } question && !_ask(question)
+                    || !_send(st => want && pump ? [.. TrayCommands.SetPump(st, key, true), .. TrayCommands.HandOver(st, key, true)] : TrayCommands.HandOver(st, key, want)))
+                    box.IsChecked = !want;
             };
             p.Children.Add(box);
         }
@@ -336,14 +383,11 @@ internal sealed partial class WizardWindow : Window
         p.Children.Add(Note("Pick one colour for every fan, or close this window and set lighting on the main page. Your lighting is not changed unless you pick one here."));
 #endif
         var row = new WrapPanel { Margin = new Thickness(0, 16, 0, 0) };
-        Color[] colours = [Palette.Rgb(0x7F, 0xD8, 0xFF), Palette.Rgb(0x2F, 0x6B, 0xFF), Palette.Rgb(0x9B, 0x5C, 0xFF), Palette.Rgb(0xFF, 0x4F, 0xA3),
-            Palette.Rgb(0xFF, 0x5E, 0x57), Palette.Rgb(0xFF, 0xB5, 0x47), Palette.Rgb(0x5E, 0xE6, 0xA8), Palette.Rgb(0xFF, 0xFF, 0xFF)];
-        foreach (var c in colours)
+        foreach (var choice in ColourDot.Choices)
         {
-            var dot = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Margin = new Thickness(0, 0, 12, 0), Background = Palette.Brush(c), Cursor = System.Windows.Input.Cursors.Hand };
-            var cc = c;
-            dot.MouseLeftButtonUp += (_, _) => _send(st => TrayCommands.Lighting(st, st.Lighting with { Effect = LightEffect.Solid, Color = new Rgb(cc.R, cc.G, cc.B) }));
-            row.Children.Add(dot);
+            var c = choice.Color;
+            row.Children.Add(ColourDot.Make(choice, 34, new Thickness(0, 0, 12, 0),
+                () => _send(st => TrayCommands.Lighting(st, st.Lighting with { Effect = LightEffect.Solid, Color = new Rgb(c.R, c.G, c.B) }))));
         }
         p.Children.Add(row);
         return p;

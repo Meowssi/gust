@@ -749,7 +749,7 @@ public sealed class GustEngine : IWatchdogTarget
                     save = false; // not saved across restarts
                     line = c.On ? "Max now on" : "Max now off";
                     break;
-                default: // getHistory: the service answers it through GetHistory()
+                default: // getHistory: the service answers it through GetHistoryWithColumns()
                     save = false;
                     break;
             }
@@ -874,8 +874,6 @@ public sealed class GustEngine : IWatchdogTarget
     {
         get { lock (_lock) return [.. _settings.AutoClose]; }
     }
-
-    public IReadOnlyList<HistorySample> GetHistory() => _history.Snapshot();
 
     /// <summary>The history with its column names (readings, groups), for the pipe's history reply.</summary>
     public (IReadOnlyList<HistorySample> Samples, IReadOnlyList<SeriesInfo> Readings, IReadOnlyList<SeriesInfo> Groups) GetHistoryWithColumns()
@@ -1272,6 +1270,7 @@ public sealed class GustEngine : IWatchdogTarget
                 if (!e.Gone && !seen.Contains(e.Key))
                 {
                     goneNow.Add(e);
+                    _openFailed.Remove(e.Key); // a failure to open after it comes back is news
                     // The time it went; a key already out of reach (gone with fans, never reopened) keeps its first one.
                     var wentAt = e.Controller is null && goneWithFans.Contains(e.Key) ? e.OpenedAt : now;
                     list.Add(e with { Gone = true, NotObeying = false, OpenedAt = wentAt });
@@ -1846,7 +1845,7 @@ public sealed class GustEngine : IWatchdogTarget
     private static double? Finite(double? c) => IsReading(c) ? c : null;
 
     /// <summary>
-    /// The hotter of two group inputs; null when neither has a value. Inputs are always finite or null (see <see cref="Fresh"/>): a
+    /// The hotter of two group inputs; null when neither has a value. Inputs are always finite or null (<see cref="TemperatureAverage"/>): a
     /// non-finite reading never becomes an input, and the emergency rule and safety monitor act on it instead.
     /// </summary>
     private static double? Hotter(double? cpu, double? gpu) => (cpu, gpu) switch

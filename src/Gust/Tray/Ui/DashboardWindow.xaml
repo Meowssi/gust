@@ -188,7 +188,7 @@
                                     <ui:CurveEditor x:Name="Curve" Height="230" Margin="0,4,0,0" />
                                     <Grid Margin="0,8,0,0">
                                         <TextBlock x:Name="CurveMessage" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,230,0"
-                                                   Text="Drag a point. Double-click to add one, right-click to remove it." />
+                                                   Text="Drag a point, or use the arrow keys. Double-click to add one, right-click to remove it." />
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                             <Button x:Name="CurveReset" Style="{StaticResource Ghost}" Content="Undo changes" Margin="0,0,8,0" IsEnabled="False" />
                                             <Button x:Name="CurveApply" Style="{StaticResource Primary}" Content="Apply curve" IsEnabled="False" />

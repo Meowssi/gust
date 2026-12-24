@@ -95,6 +95,10 @@ public static class StateView
         return rows;
     }
 
+    /// <summary>The row of one motherboard or graphics card fan; null when it is not listed.</summary>
+    public static BoardFanRow? ChipFan(State s, string fanKey) =>
+        FanKey.TryParse(fanKey, out var key) ? ChipFans(s, key.Source).FirstOrDefault(r => r.FanKey == fanKey) : null;
+
     /// <summary>
     /// The rows a fan-chip section shows, and how many it hides. A motherboard header with nothing on it that Gust neither controls nor
     /// is giving back is hidden unless <paramref name="showEmpty"/>: it is almost always an empty header. A controlled one stays (it
@@ -115,7 +119,7 @@ public static class StateView
         ShowFanAppWarning(s) ? [.. s.FanApps.Where(a => a.Running).Select(a => a.Name)] : [];
 
     /// <summary>
-    /// The window asks before this move: the fan is named like a pump ("pump" anywhere in its name, any case), it is in a pump-kind group
+    /// The window asks before this move: the fan is named like a pump (<see cref="PumpGuess.NamedLikePump"/>), it is in a pump-kind group
     /// now, and <paramref name="groupId"/> is a group that is not pump-kind, so its lowest speed would drop from 70% to 30%.
     /// </summary>
     public static bool PumpLeavesPumpGroup(State s, string fanKey, string groupId)
@@ -124,7 +128,7 @@ public static class StateView
         if (!FanKey.TryParse(fanKey, out var key)) return false;
         var text = key.ToString();
         var port = s.Controllers.Where(c => c.Key == key.Device).SelectMany(c => c.Ports).FirstOrDefault(p => p.Port == key.Index);
-        if (port is null || !port.Name.Contains("pump", StringComparison.OrdinalIgnoreCase)) return false;
+        if (port is null || !PumpGuess.NamedLikePump(port.Name)) return false;
         var from = s.Groups.FirstOrDefault(g => g.FanKeys.Contains(text, StringComparer.Ordinal));
         var to = s.Groups.FirstOrDefault(g => g.Id == groupId);
         return from?.Kind == GroupKind.Pump && to is not null && to.Kind != GroupKind.Pump;

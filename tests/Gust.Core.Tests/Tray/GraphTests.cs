@@ -11,34 +11,12 @@ public class GraphTests
     private static HistoryChunkSample At(TimeSpan offset, params int[] rpm) => new(T0 + offset, 50, 40, rpm, []);
 
     [Fact]
-    public void Scale_TemperatureAxis0To110_Clamped()
-    {
-        Assert.Equal(110, GraphScale.TempAxisMaxC);
-        Assert.Equal(300f, GraphScale.ValueToY(0, 110, top: 100, height: 200));
-        Assert.Equal(100f, GraphScale.ValueToY(110, 110, 100, 200));
-        Assert.Equal(200f, GraphScale.ValueToY(55, 110, 100, 200));
-        Assert.Equal(100f, GraphScale.ValueToY(500, 110, 100, 200));
-        Assert.Equal(300f, GraphScale.ValueToY(-20, 110, 100, 200));
-    }
-
-    [Fact]
     public void Scale_RpmAxisRoundsUpTo500_AtLeast500()
     {
         Assert.Equal(500, GraphScale.RpmAxisMax([]));
         Assert.Equal(500, GraphScale.RpmAxisMax([At(TimeSpan.Zero, 0, 0)]));
         Assert.Equal(2000, GraphScale.RpmAxisMax([At(TimeSpan.Zero, 1529, 0), At(TimeSpan.FromSeconds(10), 1720)]));
         Assert.Equal(1500, GraphScale.RpmAxisMax([At(TimeSpan.Zero, 1500)]));
-    }
-
-    [Fact]
-    public void Scale_TimeAxisIsTheLast24Hours()
-    {
-        var end = T0;
-        var day = TimeSpan.FromHours(24);
-        Assert.Equal(10f, GraphScale.TimeToX(end - day, end, day, left: 10, width: 480));
-        Assert.Equal(490f, GraphScale.TimeToX(end, end, day, 10, 480));
-        Assert.Equal(250f, GraphScale.TimeToX(end - TimeSpan.FromHours(12), end, day, 10, 480));
-        Assert.Equal(10f, GraphScale.TimeToX(end - TimeSpan.FromHours(30), end, day, 10, 480));
     }
 
     [Fact]

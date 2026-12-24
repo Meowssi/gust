@@ -55,6 +55,9 @@ public static class TtProtocol
         return b;
     }
 
+    /// <summary>A report made by <see cref="SetSpeed"/>; its port is at index 3, its percent at index 5.</summary>
+    public static bool IsSetSpeed(ReadOnlySpan<byte> report) => report.Length >= 6 && report[1] == Set && report[2] == Fan;
+
     public static byte[] Save(int outLen)
     {
         var b = Blank(outLen, 3);

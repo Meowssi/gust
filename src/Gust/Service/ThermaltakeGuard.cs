@@ -29,31 +29,38 @@ public sealed class ThermaltakeGuard
         _log = log;
     }
 
-    /// <summary>Ends every Thermaltake process found. Logged once per process id (a kill that fails is logged once too).</summary>
+    /// <summary>One round on its own list of processes (the installer).</summary>
     public void KillRunning()
     {
-        var seen = new HashSet<int>();
-        foreach (var p in Process.GetProcesses())
-        {
-            using (p)
-            {
-                string name;
-                try { name = p.ProcessName; }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { continue; } // already gone
-                if (!ThermaltakeApp.ProcessNames.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+        var processes = Process.GetProcesses();
+        try { KillRunning(processes); }
+        finally { foreach (var p in processes) p.Dispose(); }
+    }
 
-                var id = p.Id;
-                seen.Add(id);
-                var first = !_seen.Contains(id);
-                try
-                {
-                    p.Kill(entireProcessTree: true);
-                    if (first) _log.Info($"Closed Thermaltake's {name}.exe (process {id}) so it cannot change fan speeds");
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException)
-                {
-                    if (first) _log.Error($"Could not close Thermaltake's {name}.exe (process {id}): {ex.Message}; retrying every 2 s");
-                }
+    /// <summary>Ends every Thermaltake process found. Logged once per process id (a kill that fails is logged once too).</summary>
+    /// <param name="processes">Every running process, listed once per round for this and <see cref="FanAppGuard"/>; the caller disposes them.</param>
+    public void KillRunning(IReadOnlyList<Process> processes)
+    {
+        ArgumentNullException.ThrowIfNull(processes);
+        var seen = new HashSet<int>();
+        foreach (var p in processes)
+        {
+            string name;
+            try { name = p.ProcessName; }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { continue; } // already gone
+            if (!ThermaltakeApp.ProcessNames.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+
+            var id = p.Id;
+            seen.Add(id);
+            var first = !_seen.Contains(id);
+            try
+            {
+                p.Kill(entireProcessTree: true);
+                if (first) _log.Info($"Closed Thermaltake's {name}.exe (process {id}) so it cannot change fan speeds");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException)
+            {
+                if (first) _log.Error($"Could not close Thermaltake's {name}.exe (process {id}): {ex.Message}; retrying every 2 s");
             }
         }
         _seen = seen; // ids no longer running are forgotten, so a reused id is logged again

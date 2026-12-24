@@ -3,12 +3,12 @@
 Talks to the Gust service over \\.\pipe\Gust on one connection, kept open (Windows PowerShell 5.1 or later).
 
 .DESCRIPTION
-Default run: sends hello and setMode Auto, prints heartbeats and states for 20 s, sends setMode Manual and
-setAllManual 60, prints for 10 s, sends setAllManual 100, then goodbye.
-(setAllManual changes only the manual speed, so the run switches to Manual first or 60 would not apply.)
+Only watches: it sends nothing, not even hello (a hello ends a 100% hold), so it changes nothing.
 
-With -WatchSeconds <n> -CsvPath <file>: sends hello, then for n seconds writes one CSV row per state
-received, then goodbye. Columns are fixed by the first state: elapsedMs,cpuC,gpuC, then for every
+Default run: prints heartbeats and states for 20 s.
+
+With -WatchSeconds <n> -CsvPath <file>: for n seconds writes one CSV row per state
+received. Columns are fixed by the first state: elapsedMs,cpuC,gpuC, then for every
 controller port <key>|<port>|reported, <key>|<port>|target, <key>|<port>|rpm, <key>|<port>|noFan.
 A later row whose controller is missing leaves its cells empty; columns never shift.
 
@@ -42,17 +42,7 @@ try {
 }
 
 $reader = New-Object System.IO.StreamReader($pipe, $utf8, $false, 4096, $true)
-$writer = New-Object System.IO.StreamWriter($pipe, $utf8, 4096, $true)
-$writer.NewLine = "`n"
-$writer.AutoFlush = $true
 $script:pending = $null
-$script:saidHello = $false
-$script:saidGoodbye = $false
-
-function Send-Line([string] $json) {
-    $writer.WriteLine($json)
-    Write-Host "> $json"
-}
 
 # Calls $OnLine for every line received until the deadline. One read is kept pending across calls.
 function Receive-Until([datetime] $deadline, [scriptblock] $OnLine) {
@@ -88,7 +78,7 @@ $printLine = {
                 "$($c.key) port $($p.port): reportedPercent=$(Format-Value $p.reportedPercent) targetPercent=$($p.targetPercent) rpm=$(Format-Value $p.rpm)"
             }
         }
-        Write-Host ("state mode=$($m.mode) maxNow=$(Format-Value $m.maxNow) cpuC=$(Format-Value $m.cpuC) gpuC=$(Format-Value $m.gpuC) alarms=[$($m.alarms -join '; ')]")
+        Write-Host ("state maxNow=$(Format-Value $m.maxNow) cpuC=$(Format-Value $m.cpuC) gpuC=$(Format-Value $m.gpuC) alarms=[$($m.alarms -join '; ')]")
         foreach ($p in $ports) { Write-Host "    $p" }
     } else {
         Write-Host "< $line"
@@ -96,9 +86,6 @@ $printLine = {
 }
 
 try {
-    Send-Line '{"type":"hello","v":1}'
-    $script:saidHello = $true
-
     if ($WatchSeconds -gt 0) {
         $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CsvPath)
         $csv = New-Object System.IO.StreamWriter($path, $false, $utf8)
@@ -152,21 +139,9 @@ try {
             $csv.Dispose()
         }
     } else {
-        Send-Line '{"type":"setMode","v":1,"mode":"Auto"}'
         Receive-Until ([datetime]::UtcNow.AddSeconds(20)) $printLine
-        Send-Line '{"type":"setMode","v":1,"mode":"Manual"}'
-        Send-Line '{"type":"setAllManual","v":1,"percent":60}'
-        Receive-Until ([datetime]::UtcNow.AddSeconds(10)) $printLine
-        Send-Line '{"type":"setAllManual","v":1,"percent":100}'
     }
-
-    Send-Line '{"type":"goodbye","v":1}'
-    $script:saidGoodbye = $true
 } finally {
-    if ($script:saidHello -and -not $script:saidGoodbye) {
-        try { Send-Line '{"type":"goodbye","v":1}' } catch { Write-Warning "Could not send goodbye: $($_.Exception.Message)" }
-    }
-    $writer.Dispose()
     $reader.Dispose()
     $pipe.Dispose()
 }

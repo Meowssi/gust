@@ -50,7 +50,7 @@ public sealed class SettingsStore
         string reason;
         try
         {
-            var text = File.ReadAllText(_path);
+            var text = ReadText();
             var version = PeekVersion(text);
             if (version == 2)
             {
@@ -102,6 +102,16 @@ public sealed class SettingsStore
         return GustSettings.Default;
     }
 
+    /// <summary>The file's text. A read error is tried again for half a second first: another program holding the file for a moment must not cost the user their settings.</summary>
+    private string ReadText()
+    {
+        for (var left = 5; ; left--)
+        {
+            try { return File.ReadAllText(_path); }
+            catch (IOException) when (left > 0) { Thread.Sleep(100); }
+        }
+    }
+
     private static int? PeekVersion(string json)
     {
         try
@@ -128,7 +138,7 @@ public sealed class SettingsStore
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         KeepV1Backup();
         var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(s, Options));
+        DurableFile.WriteAllText(tmp, JsonSerializer.Serialize(s, Options));
         File.Move(tmp, _path, overwrite: true);
     }
 

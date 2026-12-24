@@ -253,16 +253,18 @@ internal sealed class Sparkline : FrameworkElement
 
 /// <summary>
 /// The Auto curve, edited in place: drag a point, double-click empty space to add one (up to 8), right-click a
-/// point to remove it (at least 2 stay). A vertical marker shows the temperature Auto is following right now.
+/// point to remove it (at least 2 stay); the keyboard does the same (<see cref="Describe"/>). A vertical marker shows the temperature Auto is following right now.
 /// </summary>
 internal sealed class CurveEditor : FrameworkElement
 {
     private const double MinT = 20, MaxT = 100, MinS = 30, MaxS = 100;
     private const double PadL = 44, PadR = 16, PadT = 14, PadB = 30;
     private const double HitRadius = 12;
+    private const int MinPoints = 2, MaxPoints = 8;
     private List<CurvePoint> _points = [];
     private int _drag = -1;
     private int _hover = -1;
+    private int _picked; // the point the keyboard works on
 
     public event Action? Edited;
 
@@ -277,11 +279,88 @@ internal sealed class CurveEditor : FrameworkElement
     {
         Focusable = true;
         Cursor = Cursors.Arrow;
+        SetResourceReference(FocusVisualStyleProperty, "FocusRing");
+        Describe();
+    }
+
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() =>
+        new System.Windows.Automation.Peers.FrameworkElementAutomationPeer(this);
+
+    /// <summary>What a screen reader says: the point the keyboard is on, and the keys.</summary>
+    private void Describe()
+    {
+        var at = _picked < _points.Count ? $": point {_picked + 1} of {_points.Count}, {_points[_picked].TempC} degrees, {_points[_picked].SpeedPercent}%" : "";
+        System.Windows.Automation.AutomationProperties.SetName(this, "Fan curve" + at);
+        System.Windows.Automation.AutomationProperties.SetHelpText(this,
+            "Left and Right pick a point. Up and Down change its speed. Shift with Left or Right changes its temperature. Insert adds a point, Delete removes it.");
+    }
+
+    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnGotKeyboardFocus(e); InvalidateVisual(); }
+
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnLostKeyboardFocus(e); InvalidateVisual(); }
+
+    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (_points.Count == 0 || _drag >= 0) return;
+        _picked = Math.Clamp(_picked, 0, _points.Count - 1);
+        var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        var p = _points[_picked];
+        switch (e.Key)
+        {
+            case Key.Left or Key.Right when !shift:
+                _picked = Math.Clamp(_picked + (e.Key == Key.Left ? -1 : 1), 0, _points.Count - 1);
+                break;
+            case Key.Left or Key.Right:
+                Move(_picked, p.TempC + (e.Key == Key.Left ? -1 : 1), p.SpeedPercent);
+                break;
+            case Key.Up or Key.Down:
+                Move(_picked, p.TempC, p.SpeedPercent + (e.Key == Key.Up ? 1 : -1));
+                break;
+            case Key.Insert when _points.Count < MaxPoints:
+                // Halfway to the next point, or to the end of the graph after the last one.
+                var next = _picked + 1 < _points.Count ? _points[_picked + 1] : new CurvePoint((int)MaxT, p.SpeedPercent);
+                var from = Math.Max(p.TempC + 1, (int)MinT);
+                var to = _picked + 1 < _points.Count ? Math.Min(next.TempC - 1, (int)MaxT) : (int)MaxT;
+                if (from > to) break; // no room between them inside the graph
+                var t = Math.Clamp((p.TempC + next.TempC) / 2, from, to);
+                _points.Insert(++_picked, new CurvePoint(t, (p.SpeedPercent + next.SpeedPercent) / 2));
+                Edited?.Invoke();
+                break;
+            case Key.Delete when _points.Count > MinPoints:
+                _points.RemoveAt(_picked);
+                _picked = Math.Min(_picked, _points.Count - 1);
+                Edited?.Invoke();
+                break;
+            default:
+                return; // Tab and the rest work as everywhere
+        }
+        e.Handled = true;
+        Describe();
+        InvalidateVisual();
+    }
+
+    /// <summary>Moves a point within the graph and the group's floor. Temperatures keep rising: a point cannot pass its neighbours.</summary>
+    private void Move(int i, int t, int s)
+    {
+        // A saved point may lie outside the graph (0 to 110 is allowed): it is not pulled in, nor pushed further out. So the point's
+        // own temperature is always between lo and hi.
+        var now = _points[i].TempC;
+        var lo = Math.Min((int)MinT, now);
+        var hi = Math.Max((int)MaxT, now);
+        if (i > 0) lo = Math.Max(lo, _points[i - 1].TempC + 1);
+        if (i < _points.Count - 1) hi = Math.Min(hi, _points[i + 1].TempC - 1);
+        var to = new CurvePoint(Math.Clamp(t, lo, Math.Max(lo, hi)), (int)Math.Clamp(s, Math.Clamp(FloorPercent, MinS, MaxS), MaxS));
+        if (_points[i] == to) return;
+        _points[i] = to;
+        Edited?.Invoke();
     }
 
     public void SetPoints(IEnumerable<CurvePoint> points)
     {
         _points = points.OrderBy(p => p.TempC).ToList();
+        _picked = Math.Clamp(_picked, 0, Math.Max(0, _points.Count - 1));
+        Describe();
         InvalidateVisual();
     }
 
@@ -387,7 +466,7 @@ internal sealed class CurveEditor : FrameworkElement
         for (var i = 0; i < _points.Count; i++)
         {
             var sp = ToScreen(_points[i].TempC, _points[i].SpeedPercent);
-            var active = i == _drag || i == _hover;
+            var active = i == _drag || i == _hover || (i == _picked && IsKeyboardFocused);
             dc.DrawEllipse(Palette.Brush(Palette.Menu), Palette.Pen(Palette.Ice, 2.5), sp, active ? 8 : 6, active ? 8 : 6);
             if (active)
             {
@@ -402,20 +481,24 @@ internal sealed class CurveEditor : FrameworkElement
     {
         Focus();
         var pt = e.GetPosition(this);
-        if (e.ClickCount == 2 && HitTest(pt) < 0 && _points.Count < 8)
+        if (e.ClickCount == 2 && HitTest(pt) < 0 && _points.Count < MaxPoints)
         {
             var (t, s) = FromScreen(pt);
             if (_points.All(q => q.TempC != t))
             {
                 _points.Add(new CurvePoint(t, s));
                 _points.Sort((a, b) => a.TempC.CompareTo(b.TempC));
+                _picked = _points.FindIndex(q => q.TempC == t); // the keyboard goes on from the new point
+                Describe();
                 Edited?.Invoke();
                 InvalidateVisual();
             }
             return;
         }
         _drag = HitTest(pt);
-        if (_drag >= 0) CaptureMouse();
+        if (_drag < 0) return;
+        _picked = _drag; // the keyboard goes on from the point last touched
+        CaptureMouse();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -424,15 +507,8 @@ internal sealed class CurveEditor : FrameworkElement
         if (_drag >= 0)
         {
             var (t, s) = FromScreen(pt);
-            // Keep temperatures strictly increasing: a point cannot pass its neighbours.
-            var lo = _drag > 0 ? _points[_drag - 1].TempC + 1 : (int)MinT;
-            var hi = _drag < _points.Count - 1 ? _points[_drag + 1].TempC - 1 : (int)MaxT;
-            t = Math.Clamp(t, lo, Math.Max(lo, hi));
-            if (_points[_drag] != new CurvePoint(t, s))
-            {
-                _points[_drag] = new CurvePoint(t, s);
-                Edited?.Invoke();
-            }
+            Move(_drag, t, s);
+            Describe();
             InvalidateVisual();
             return;
         }
@@ -458,8 +534,11 @@ internal sealed class CurveEditor : FrameworkElement
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
         var i = HitTest(e.GetPosition(this));
-        if (i < 0 || _points.Count <= 2) return;
+        if (i < 0 || _points.Count <= MinPoints) return;
         _points.RemoveAt(i);
+        if (i < _picked) _picked--; // still the same point
+        _picked = Math.Min(_picked, _points.Count - 1);
+        Describe();
         Edited?.Invoke();
         InvalidateVisual();
         e.Handled = true;

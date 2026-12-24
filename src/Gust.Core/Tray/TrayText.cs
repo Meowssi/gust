@@ -127,16 +127,19 @@ public static class TrayText
         if (s.PawnIoMissing) return BoardNeedsDriver;
         return sinceStreamStart < BoardSearchTime ? LookingForBoard : NoBoard;
     }
-    public const string CloseAppNow = "Close it now";
-    public const string AlwaysCloseApp = "Always close it";
-    public const string ClosingAppAutomatically = "Closing it automatically";
 
     /// <summary>The confirm shown before a fan named like a pump leaves a pump group (<see cref="StateView.PumpLeavesPumpGroup"/>).</summary>
     public const string PumpMoveWarning = "Move the pump out of the pump group? Its lowest speed drops from 70% to 30%.";
 
-    /// <summary>The confirm shown before a fan is given back to the motherboard (the pump goes to 40% on this board).</summary>
+    /// <summary>The question before a motherboard or graphics card fan is given back; null when Gust does not run it (nothing to ask).</summary>
+    public static string? HandBackQuestion(BoardFanRow? row) =>
+        row is not { Controlled: true, Releasing: false } ? null
+        : row.FanKey.StartsWith(Fans.FanSourceIds.GraphicsCard + "|", StringComparison.Ordinal) ? CardHandBackWarning
+        : HandBackWarning(row.InPumpGroup);
+
+    /// <summary>The confirm shown before a fan is given back to the motherboard. A board may run a pump far below Gust's 70%.</summary>
     public static string HandBackWarning(bool pump) => pump
-        ? "Give the pump back to the motherboard? On this board that sets it to 40%. If it doesn't go back to its usual speed, restart the PC."
+        ? "Give the pump back to the motherboard? The board then picks its speed, which can be below the 70% Gust keeps it at. If it doesn't go back to its usual speed, restart the PC."
         : "Give this fan back to the motherboard? It should go back to the board's own speed. If it doesn't, restart the PC.";
 
     /// <summary>The line for an app the user set to close on its own, while it cannot fight Gust (not running, or no board fan controlled).</summary>
@@ -173,8 +176,4 @@ public static class TrayText
     };
 
     public static string GiveBack(int count) => count == 1 ? "Give it back" : "Give them back";
-
-    /// <summary>The banner shown while another fan app runs and Gust controls a motherboard fan.</summary>
-    public static string FanAppBanner(string name) =>
-        $"{name} is running. It may also drive these fans, and two apps writing the same fan will fight.";
 }

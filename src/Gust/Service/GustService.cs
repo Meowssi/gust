@@ -17,7 +17,7 @@ using Gust.Sensors;
 namespace Gust.Service;
 
 /// <summary>
-/// The Gust Windows service (spec Â§7, Â§8): owns the controllers from boot. <see cref="Start"/> and
+/// The Gust Windows service (spec §7, §8): owns the controllers from boot. <see cref="Start"/> and
 /// <see cref="Stop"/> are the whole body; <c>--console</c> runs the same two in the foreground.
 /// <para>
 /// Threads: control (AboveNormal; StartAsync first, so fans are at 100% before anything else, then a tick
@@ -249,7 +249,7 @@ public sealed class GustService : ServiceBase
     }
 
     /// <summary>
-    /// The temperature log (spec §8): one row every 10 s into <c>logs	emps-YYYY-MM-DD.csv</c>, from StartAsync on. A failure never
+    /// The temperature log (spec §8): one row every 10 s into <c>logs\temps-YYYY-MM-DD.csv</c>, from StartAsync on. A failure never
     /// stops the service: it is logged once and the next row tries again.
     /// </summary>
     private void TempLogLoop()
@@ -283,10 +283,18 @@ public sealed class GustService : ServiceBase
         var fanApps = new FanAppGuard(_log!);
         RunEvery(() => GuardEvery, runNow: true, () =>
         {
-            guard.KillRunning(); // an unexpected failure reaches the thread handler (final fail-safe, exit, restart), as in v1
-            // A fan-app failure never stops the service.
-            try { fanApps.Check(_engine!); }
-            catch (Exception ex) { _log!.Once("guard:fanapps", $"Fan app check failed: {ex.Message}; retrying every 2 s"); }
+            var processes = Process.GetProcesses(); // listed once for both checks: on a busy PC it is the guard's whole cost
+            try
+            {
+                guard.KillRunning(processes); // an unexpected failure reaches the thread handler (final fail-safe, exit, restart), as in v1
+                // A fan-app failure never stops the service.
+                try { fanApps.Check(_engine!, processes); }
+                catch (Exception ex) { _log!.Once("guard:fanapps", $"Fan app check failed: {ex.Message}; retrying every 2 s"); }
+            }
+            finally
+            {
+                foreach (var p in processes) p.Dispose();
+            }
         });
     }
 
