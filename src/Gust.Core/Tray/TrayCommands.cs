@@ -303,9 +303,11 @@ public static class TrayCommands
         [.. pumpKeys.Where(key => StateView.ChipFan(current, key) is { Gone: false }).SelectMany(key => SetPump(current, key, pump: true))];
 
     /// <summary>One header ticked or unticked as a pump: into the Pump group, or out of its pump group to Case fans. Nothing when it is right already.</summary>
-    public static IReadOnlyList<object> SetPump(State current, string fanKey, bool pump)
+    /// <param name="alreadyMoved">The setup moved this header before: <paramref name="current"/> may not show it yet, so the move is always sent.</param>
+    public static IReadOnlyList<object> SetPump(State current, string fanKey, bool pump, bool alreadyMoved = false)
     {
         ArgumentNullException.ThrowIfNull(current);
+        if (alreadyMoved) return [new SetFanGroup(V, ParseKey(fanKey).ToString(), pump ? GustSettings.PumpId : GustSettings.CaseId)];
         var inPump = current.Groups.Any(g => g.Kind == GroupKind.Pump && g.FanKeys.Contains(fanKey, StringComparer.Ordinal));
         return pump == inPump ? [] : MoveFan(current, fanKey, pump ? GustSettings.PumpId : GustSettings.CaseId);
     }

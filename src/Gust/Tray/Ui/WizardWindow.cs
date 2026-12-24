@@ -58,7 +58,8 @@ internal sealed partial class WizardWindow : Window
     private PartList _parts = PartList.Empty;
     private CaseMatch? _match;
     private readonly HashSet<string> _pumps = new(StringComparer.Ordinal);
-    private bool _pumpsChosen;
+    private readonly HashSet<string> _seenHeaders = new(StringComparer.Ordinal); // the headers Gust has made its pump guess for
+    private readonly HashSet<string> _movedHeaders = new(StringComparer.Ordinal); // the headers a switch on the Pumps step has moved
     private string _pasted = ""; // the list last read
     private string _draft = "";  // what is in the box, kept when the step is left
 
@@ -224,7 +225,7 @@ internal sealed partial class WizardWindow : Window
         read.Click += (_, _) =>
         {
             _pasted = box.Text;
-            _pumpsChosen = false; // a new list can change which headers look like pumps
+            _seenHeaders.Clear(); // a new list can change which headers look like pumps
             _parts = PartListParser.Parse(_pasted);
             _match = _parts.Case is { } c ? CaseFinder.Match(c.Name) : null;
             ShowResult(result);
@@ -283,11 +284,10 @@ internal sealed partial class WizardWindow : Window
         if (_state is not { } s) return p;
         var rows = StateView.BoardFans(s).Where(r => !r.Gone).ToList();
         if (rows.Count == 0) { p.Children.Add(Note("No motherboard fan headers found.")); return p; }
-        if (!_pumpsChosen)
-        {
-            _pumpsChosen = true;
-            foreach (var k in PumpGuess.Suspects(s, _parts.CoolerIsLiquid)) _pumps.Add(k);
-        }
+        // Each header is guessed once, also one that turns up while the step is open; after that the user's switch decides.
+        var suspects = PumpGuess.Suspects(s, _parts.CoolerIsLiquid);
+        foreach (var r in rows)
+            if (_seenHeaders.Add(r.FanKey) && suspects.Contains(r.FanKey)) _pumps.Add(r.FanKey);
         foreach (var r in rows)
         {
             var box = new CheckBox { Content = $"{r.Name}" + (r.Rpm is { } rpm ? $"  ·  {rpm:N0} rpm" : "  ·  no reading"), Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 12, 0, 0), IsChecked = _pumps.Contains(r.FanKey), Tag = r.FanKey };
@@ -298,11 +298,12 @@ internal sealed partial class WizardWindow : Window
             {
                 var on = box.IsChecked == true;
                 if (!on && _state is { } now && StateView.PumpLeavesPumpGroup(now, key, GustSettings.CaseId) && !_ask(TrayText.PumpMoveWarning)
-                    || !_send(st => TrayCommands.SetPump(st, key, on)))
+                    || !_send(st => TrayCommands.SetPump(st, key, on, _movedHeaders.Contains(key))))
                 {
                     box.IsChecked = !on; // kept, or not sent: the switch shows what is true
                     return;
                 }
+                _movedHeaders.Add(key);
                 if (on) _pumps.Add(key); else _pumps.Remove(key);
             };
             p.Children.Add(box);

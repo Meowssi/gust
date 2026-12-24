@@ -344,8 +344,10 @@ internal sealed class CurveEditor : FrameworkElement
         // A saved point may lie outside the graph (0 to 110 is allowed): it is not pulled in, nor pushed further out. So the point's
         // own temperature is always between lo and hi.
         var now = _points[i].TempC;
-        var lo = i > 0 ? _points[i - 1].TempC + 1 : Math.Min((int)MinT, now);
-        var hi = i < _points.Count - 1 ? _points[i + 1].TempC - 1 : Math.Max((int)MaxT, now);
+        var lo = Math.Min((int)MinT, now);
+        var hi = Math.Max((int)MaxT, now);
+        if (i > 0) lo = Math.Max(lo, _points[i - 1].TempC + 1);
+        if (i < _points.Count - 1) hi = Math.Min(hi, _points[i + 1].TempC - 1);
         var to = new CurvePoint(Math.Clamp(t, lo, Math.Max(lo, hi)), (int)Math.Clamp(s, Math.Clamp(FloorPercent, MinS, MaxS), MaxS));
         if (_points[i] == to) return;
         _points[i] = to;

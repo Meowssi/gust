@@ -81,6 +81,8 @@ public class WizardRulesTests
         var inPump = TestStates.WithGroup(s, "pump", g => g with { FanKeys = [key] });
         Assert.Equal([new SetFanGroup(MessageCodec.ProtocolVersion, key, GustSettings.CaseId)], TrayCommands.SetPump(inPump, key, false));
         Assert.Empty(TrayCommands.SetPump(inPump, key, true));
+        // Unticked and ticked again before the next state: this state still shows the old group, but the second move must be sent.
+        Assert.Equal([new SetFanGroup(MessageCodec.ProtocolVersion, key, GustSettings.PumpId)], TrayCommands.SetPump(inPump, key, true, alreadyMoved: true));
         Assert.True(StateView.PumpLeavesPumpGroup(inPump, key, GustSettings.CaseId)); // so the setup asks first
     }
 

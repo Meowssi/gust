@@ -217,7 +217,7 @@ internal sealed class AiCaseWindow : Window
         use.Click += (_, _) =>
         {
             if (_send(s => TrayCommands.UseDesign(s, d))) { _unused = false; Close(); }
-            else _status.Text = "Not saved; your case is as it was. If you did not choose No, Gust could not reach its service or refused the model.";
+            else _status.Text = "Not saved, or not all of it: you chose No, Gust could not reach its service, or it refused the model. Look at your case in the 3D view before you try again.";
         };
         _result.Children.Add(use);
         Dispatcher.BeginInvoke(use.BringIntoView, DispatcherPriority.Loaded);
