@@ -27,6 +27,17 @@ public sealed class SettingsStoreTests : IDisposable
         """{"version":1,"mode":"Manual","allManualSpeed":100,"controllerManualSpeeds":{"a":60},"curve":[{"tempC":50,"speedPercent":50},{"tempC":80,"speedPercent":100}],"lighting":{"effect":"Rainbow","color":{"r":255,"g":255,"b":255},"brightnessPercent":100,"speed":2}}""";
 
     [Fact]
+    public async Task Load_FileHeldForAMoment_KeepsTheSettings()
+    {
+        NewStore().Save(GustSettings.Default with { Lighting = GustSettings.Default.Lighting with { BrightnessPercent = 37 } });
+        var held = new FileStream(Path_, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () => { await Task.Delay(150); held.Dispose(); });
+        Assert.Equal(37, NewStore().Load().Lighting.BrightnessPercent);
+        await release;
+        Assert.Single(Directory.GetFiles(_dir, "settings.json*"));
+    }
+
+    [Fact]
     public void Load_V1File_MigratesAndKeepsOriginal()
     {
         File.WriteAllText(Path_, V1Text);

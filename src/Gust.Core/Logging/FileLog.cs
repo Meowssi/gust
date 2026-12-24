@@ -13,6 +13,8 @@ public sealed class FileLog
     private readonly object _lock = new();
     private readonly HashSet<string> _active = [];
     private readonly bool _discard;
+    private TimeSpan? _keep;       // set by PruneOlderThan: pruned again whenever the day changes
+    private DateTime _prunedOn;
 
     public FileLog(string directory, string prefix, string linePrefix, IClock clock)
     {
@@ -49,27 +51,32 @@ public sealed class FileLog
         lock (_lock) _active.Remove(key);
     }
 
+    /// <summary>Deletes this log's files older than <paramref name="age"/> now, and again at the first line of each new day: Gust can run for weeks.</summary>
     public void PruneOlderThan(TimeSpan age)
     {
         if (_discard) return;
         lock (_lock)
         {
-            try
-            {
-                var cutoff = Local().Date - age;
-                foreach (var file in Directory.EnumerateFiles(_directory, _prefix + "-*.log"))
-                {
-                    var name = Path.GetFileNameWithoutExtension(file);
-                    var datePart = name[(_prefix.Length + 1)..];
-                    if (!DateTime.TryParseExact(datePart, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                            DateTimeStyles.None, out var date)) continue;
-                    if (date < cutoff)
-                    {
-                        try { File.Delete(file); } catch (Exception) { /* swallowed */ }
-                    }
-                }
-            }
+            _keep = age;
+            try { PruneLocked(Local().Date, age); }
             catch (Exception) { /* swallowed */ }
+        }
+    }
+
+    private void PruneLocked(DateTime today, TimeSpan age)
+    {
+        _prunedOn = today;
+        var cutoff = today - age;
+        foreach (var file in Directory.EnumerateFiles(_directory, _prefix + "-*.log"))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            var datePart = name[(_prefix.Length + 1)..];
+            if (!DateTime.TryParseExact(datePart, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var date)) continue;
+            if (date < cutoff)
+            {
+                try { File.Delete(file); } catch (Exception) { /* swallowed */ }
+            }
         }
     }
 
@@ -93,6 +100,11 @@ public sealed class FileLog
             var line = string.Create(CultureInfo.InvariantCulture,
                 $"{now:yyyy-MM-dd HH:mm:ss.fff} {_linePrefix} {level} {m}{Environment.NewLine}");
             File.AppendAllText(PathFor(now), line);
+            if (_keep is { } age && now.Date != _prunedOn)
+            {
+                try { PruneLocked(now.Date, age); }
+                catch (Exception) { /* swallowed: the line is written */ }
+            }
             return true;
         }
         catch (Exception) { return false; /* swallowed */ }

@@ -85,6 +85,16 @@ public class MotherboardSourceTests
     }
 
     [Fact]
+    public void Enumerate_KnownChip_NotReadAgain()
+    {
+        var chip = new FakeBoardChip();
+        var src = Make(chip);
+        src.Enumerate();
+        Assert.Equal(chip.Id, Assert.Single(src.Enumerate()).Key);
+        Assert.Equal(1, chip.Count("Refresh"));
+    }
+
+    [Fact]
     public void Enumerate_OneChipThrows_OthersListed()
     {
         var bad = new FakeBoardChip { Id = "/bad", ThrowOnRefresh = true };

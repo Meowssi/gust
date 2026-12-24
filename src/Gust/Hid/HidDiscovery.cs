@@ -47,6 +47,14 @@ public sealed class HidDiscovery : IControllerDiscovery
         return new TtController(info, queue, sendInit);
     }
 
+    /// <summary>
+    /// A USB device's path names its maker (<c>\\?\hid#vid_264a&amp;pid_...</c>). Another maker's keyboard or mouse is not opened just to ask;
+    /// this runs every 5 s. A path without that text is still opened and asked.
+    /// </summary>
+    private static bool IsOtherMaker(string path) =>
+        path.Contains("vid_", StringComparison.OrdinalIgnoreCase)
+        && !path.Contains($"vid_{TtFamilies.VendorId:x4}", StringComparison.OrdinalIgnoreCase);
+
     private static ControllerInfo? TryDescribe(IntPtr set, ref Native.SpDeviceInterfaceData iface)
     {
         var devInfo = new Native.SpDevinfoData { CbSize = Marshal.SizeOf<Native.SpDevinfoData>() };
@@ -66,7 +74,7 @@ public sealed class HidDiscovery : IControllerDiscovery
         {
             Marshal.FreeHGlobal(detail);
         }
-        if (string.IsNullOrEmpty(path)) return null;
+        if (string.IsNullOrEmpty(path) || IsOtherMaker(path)) return null;
 
         using var handle = HidTransport.Native.CreateFile(path, 0, HidTransport.Native.FileShareRead | HidTransport.Native.FileShareWrite,
             IntPtr.Zero, HidTransport.Native.OpenExisting, 0, IntPtr.Zero);

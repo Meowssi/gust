@@ -3,9 +3,9 @@
 Talks to the Gust service over \\.\pipe\Gust on one connection, kept open (Windows PowerShell 5.1 or later).
 
 .DESCRIPTION
-Default run: sends hello and setMode Auto, prints heartbeats and states for 20 s, sends setMode Manual and
-setAllManual 60, prints for 10 s, sends setAllManual 100, then goodbye.
-(setAllManual changes only the manual speed, so the run switches to Manual first or 60 would not apply.)
+Only watches: it sends hello and goodbye and never a command, so it changes nothing.
+
+Default run: prints heartbeats and states for 20 s.
 
 With -WatchSeconds <n> -CsvPath <file>: sends hello, then for n seconds writes one CSV row per state
 received, then goodbye. Columns are fixed by the first state: elapsedMs,cpuC,gpuC, then for every
@@ -88,7 +88,7 @@ $printLine = {
                 "$($c.key) port $($p.port): reportedPercent=$(Format-Value $p.reportedPercent) targetPercent=$($p.targetPercent) rpm=$(Format-Value $p.rpm)"
             }
         }
-        Write-Host ("state mode=$($m.mode) maxNow=$(Format-Value $m.maxNow) cpuC=$(Format-Value $m.cpuC) gpuC=$(Format-Value $m.gpuC) alarms=[$($m.alarms -join '; ')]")
+        Write-Host ("state maxNow=$(Format-Value $m.maxNow) cpuC=$(Format-Value $m.cpuC) gpuC=$(Format-Value $m.gpuC) alarms=[$($m.alarms -join '; ')]")
         foreach ($p in $ports) { Write-Host "    $p" }
     } else {
         Write-Host "< $line"
@@ -152,12 +152,7 @@ try {
             $csv.Dispose()
         }
     } else {
-        Send-Line '{"type":"setMode","v":1,"mode":"Auto"}'
         Receive-Until ([datetime]::UtcNow.AddSeconds(20)) $printLine
-        Send-Line '{"type":"setMode","v":1,"mode":"Manual"}'
-        Send-Line '{"type":"setAllManual","v":1,"percent":60}'
-        Receive-Until ([datetime]::UtcNow.AddSeconds(10)) $printLine
-        Send-Line '{"type":"setAllManual","v":1,"percent":100}'
     }
 
     Send-Line '{"type":"goodbye","v":1}'

@@ -410,7 +410,7 @@ public sealed class LhmTemperatureSource : ITemperatureSource
         }
     }
 
-    /// <summary>NVML fallback; opened on first need and, while it cannot open, retried every 30 s.</summary>
+    /// <summary>NVML fallback; opened on first need; while it cannot open, or once a read fails, retried every 30 s.</summary>
     private double? ReadNvml()
     {
         if (_nvml is null)
@@ -422,7 +422,14 @@ public sealed class LhmTemperatureSource : ITemperatureSource
             if (_nvml is null) return null;
         }
         var c = _nvml.ReadCoreC();
-        if (c is not null) _log?.Once("nvml", "GPU temperature read through nvml.dll (the temperature library has none)");
+        if (c is null)
+        {
+            // A driver reset or update leaves this session dead for good: close it, and the 30 s retry opens a new one.
+            _nvml.Dispose();
+            _nvml = null;
+            _lastNvmlTry = TryNow();
+        }
+        else _log?.Once("nvml", "GPU temperature read through nvml.dll (the temperature library has none)");
         return c;
     }
 }

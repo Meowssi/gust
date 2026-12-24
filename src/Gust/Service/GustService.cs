@@ -17,7 +17,7 @@ using Gust.Sensors;
 namespace Gust.Service;
 
 /// <summary>
-/// The Gust Windows service (spec Â§7, Â§8): owns the controllers from boot. <see cref="Start"/> and
+/// The Gust Windows service (spec §7, §8): owns the controllers from boot. <see cref="Start"/> and
 /// <see cref="Stop"/> are the whole body; <c>--console</c> runs the same two in the foreground.
 /// <para>
 /// Threads: control (AboveNormal; StartAsync first, so fans are at 100% before anything else, then a tick
@@ -249,7 +249,7 @@ public sealed class GustService : ServiceBase
     }
 
     /// <summary>
-    /// The temperature log (spec §8): one row every 10 s into <c>logs	emps-YYYY-MM-DD.csv</c>, from StartAsync on. A failure never
+    /// The temperature log (spec §8): one row every 10 s into <c>logs\temps-YYYY-MM-DD.csv</c>, from StartAsync on. A failure never
     /// stops the service: it is logged once and the next row tries again.
     /// </summary>
     private void TempLogLoop()

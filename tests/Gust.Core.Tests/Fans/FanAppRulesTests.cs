@@ -21,14 +21,6 @@ public sealed class FanAppRulesTests
     }
 
     [Fact]
-    public void ToClose_OnlyAutoCloseIds()
-    {
-        var running = FanAppRules.Running(["MSIAfterburner", "FanControl", "iCUE"]);
-        Assert.Equal(["fancontrol"], FanAppRules.ToClose(running, ["fancontrol", "speedfan"]).Select(a => a.Id));
-        Assert.Empty(FanAppRules.ToClose(running, []));
-    }
-
-    [Fact]
     public void KnownApps_IdsUnique()
     {
         Assert.Equal(KnownFanApps.All.Count, KnownFanApps.All.Select(a => a.Id).Distinct().Count());

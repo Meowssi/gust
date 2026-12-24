@@ -10,9 +10,8 @@ using Gust.Sensors;
 namespace Gust.Probe;
 
 /// <summary>
-/// Hardware probe for the Thermaltake controllers. Talks to the raw HID handle (except save100, which goes
-/// through <see cref="TtController.SaveAllAt100Async"/>, the only path allowed to save) and prints every
-/// reply byte in hex. Never writes a speed below 40%, and never saves any value except through save100.
+/// Hardware probe for the Thermaltake controllers. Talks to the raw HID handle and prints every reply
+/// byte in hex. Never writes a speed below 40%, and never saves: each controller is saved once, by the installer, which records it.
 /// </summary>
 internal static class Program
 {
@@ -32,7 +31,7 @@ internal static class Program
         if (command == "boardhold") return BoardHold(args);
         if (command == "boarddefault") return BoardDefault(args);
 
-        if (command is not ("read" or "init" or "set" or "light" or "save100")) return Usage();
+        if (command is not ("read" or "init" or "set" or "light")) return Usage();
         if (args.Length < 2 || !TryParsePid(args[1], out ushort pid)) return Usage();
 
         // Every write command refuses while Thermaltake's own software is running.
@@ -65,8 +64,6 @@ internal static class Program
                     || !byte.TryParse(args[3], out byte r) || !byte.TryParse(args[4], out byte g) || !byte.TryParse(args[5], out byte b)) return Usage();
                 if (lightPort < 1 || lightPort > TtFamilies.PortCount) return Usage();
                 return ForEach(controllers, (info, t) => Light(info, t, lightPort, new Rgb(r, g, b)));
-            case "save100":
-                return SaveAll100(controllers);
             default:
                 return Usage();
         }
@@ -81,7 +78,6 @@ internal static class Program
               init <pid>                       send Init (FE 33)
               set <pid> <port> <percent>       percent 40-100; reads the port back for 3 s
               light <pid> <port> <r> <g> <b>   one direct-mode frame, all LEDs one colour
-              save100 <pid>                    every port to 100, read back, save only if all 100
               temps                            one temperature snapshot as JSON (reads only)
               board                            motherboard and GPU fan, control and temperature sensors (reads only)
               boardseq <controlId> <default|close> <p1> [p2 ...]
@@ -379,28 +375,6 @@ internal static class Program
         };
         foreach (var report in reports) Exchange(info, t, report, stopOnMatch: false);
         return 0;
-    }
-
-    private static int SaveAll100(List<ControllerInfo> controllers)
-    {
-        int result = 0;
-        foreach (var info in controllers)
-        {
-            Console.WriteLine($"0x{info.ProductId:X4} {info.Key}");
-            try
-            {
-                using var controller = (TtController)new HidDiscovery().Open(info, sendInit: false);
-                bool saved = controller.SaveAllAt100Async(CancellationToken.None).GetAwaiter().GetResult();
-                Console.WriteLine(saved ? "  saved (every port read back 100%)" : "  REFUSED or not acked: nothing saved");
-                if (!saved) result = 2;
-            }
-            catch (IOException e)
-            {
-                Console.WriteLine($"  open FAILED: {e.Message}");
-                result = 2;
-            }
-        }
-        return result;
     }
 
     /// <summary>

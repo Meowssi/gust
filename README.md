@@ -51,6 +51,7 @@ Get a zip from the [Releases page](https://github.com/Meowssi/gust/releases) and
 
 (`.\Gust-AI.exe --install` for the AI build. Either installs over the other and keeps your settings.)
 
+- Use a Windows account that is itself an administrator. Typing another account's password starts Gust with Windows for that account, not yours.
 - Gust is not code-signed, so Windows SmartScreen may warn you.
 - It adds the PawnIO driver with `winget` if missing. CPU temperature and motherboard fans need it.
 - It closes Thermaltake's TT RGB PLUS and turns off its startup task, because both cannot drive the controllers at once.

@@ -27,6 +27,7 @@ public sealed class BoardController : IReleasableFanController
         public bool IsWrite;
         public bool IsRelease;
         public int Port;
+        public int Percent; // writes only
     }
 
     private readonly IBoardChip _chip;
@@ -113,7 +114,7 @@ public sealed class BoardController : IReleasableFanController
         if (!WriteAllowed(percent, p)) return Task.FromResult(new SpeedWrite(false, Refused));
         var tcs = new TaskCompletionSource<SpeedWrite>(TaskCreationOptions.RunContinuationsAsynchronously);
         var req = Enqueue(p, true, port, () => tcs.TrySetResult(DoWrite(port, percent, p)),
-            () => tcs.TrySetResult(new SpeedWrite(false, _disposed ? Closed : "not sent: dropped from the queue")));
+            () => tcs.TrySetResult(new SpeedWrite(false, _disposed ? Closed : "not sent: dropped from the queue")), percent: percent);
         return WaitAsync(tcs, req,
             waiting => new SpeedWrite(false, waiting
                 ? $"not sent yet: still waiting after {RequestTimeoutMs} ms" // behind another call; an Urgent write may still land
@@ -142,9 +143,9 @@ public sealed class BoardController : IReleasableFanController
     }
 
     /// <summary>Queues the request. Returns null when the controller is disposed (the request was abandoned).</summary>
-    private Request? Enqueue(RequestPriority p, bool isWrite, int port, Action run, Action abandon, bool isRelease = false)
+    private Request? Enqueue(RequestPriority p, bool isWrite, int port, Action run, Action abandon, bool isRelease = false, int percent = 0)
     {
-        var req = new Request { Run = run, Abandon = abandon, Priority = p, IsWrite = isWrite, IsRelease = isRelease, Port = port };
+        var req = new Request { Run = run, Abandon = abandon, Priority = p, IsWrite = isWrite, IsRelease = isRelease, Port = port, Percent = percent };
         List<Request>? dropped = null;
         lock (_q)
         {
@@ -178,6 +179,16 @@ public sealed class BoardController : IReleasableFanController
         lock (_q) return _urgent.Contains(req) || _fan.Contains(req);
     }
 
+    /// <summary>True when an equal Urgent write is queued after this one (only an earlier one gives way, so the last always stays).</summary>
+    private bool HasLaterTwin(Request req)
+    {
+        lock (_q)
+        {
+            var at = _urgent.IndexOf(req);
+            return at >= 0 && req.IsWrite && _urgent.FindIndex(at + 1, r => r.IsWrite && r.Port == req.Port && r.Percent == req.Percent) >= 0;
+        }
+    }
+
     /// <summary>Removes the request when it has not started. True when it was still waiting.</summary>
     private bool TryRemove(Request req)
     {
@@ -202,8 +213,9 @@ public sealed class BoardController : IReleasableFanController
         {
             var waiting = req is not null && IsWaiting(req);
             // A waiting non-Urgent request is withdrawn: after a hang a stale backlog must not run.
-            // An Urgent one (a 100% fail-safe write) stays queued and still lands.
-            if (req is not null && req.Priority != RequestPriority.Urgent) TryRemove(req);
+            // An Urgent one (a 100% fail-safe write) stays queued and still lands, unless the same write is queued again behind it:
+            // while a chip hangs, the watchdog repeats its 100% writes, and one per fan is enough.
+            if (req is not null && (req.Priority != RequestPriority.Urgent || HasLaterTwin(req))) TryRemove(req);
             if (!tcs.Task.IsCompleted) NoteFailure();
             return tcs.Task.IsCompleted ? tcs.Task.Result : timedOut(waiting);
         }

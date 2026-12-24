@@ -38,8 +38,9 @@ namespace Gust.Install;
 /// </summary>
 internal static class Installer
 {
-    public const string InstallDir = @"C:\Program Files\Gust";
-    public const string InstalledExe = @"C:\Program Files\Gust\Gust.exe";
+    /// <summary>Windows' own Program Files, wherever Windows is: only there does Windows keep ordinary users from changing the exe the service runs.</summary>
+    public static readonly string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Gust");
+    public static readonly string InstalledExe = Path.Combine(InstallDir, "Gust.exe");
 
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "Gust";

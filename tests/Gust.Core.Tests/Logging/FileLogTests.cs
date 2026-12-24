@@ -52,6 +52,22 @@ public sealed class FileLogTests : IDisposable
     }
 
     [Fact]
+    public void FileLog_Prune_RunsAgainWhenTheDayChanges()
+    {
+        var log = new FileLog(_dir, "service", "[svc]", _clock);
+        log.Info("day one");
+        var first = log.TodayPath;
+        log.PruneOlderThan(TimeSpan.FromDays(7));
+        _clock.UtcNow = _clock.UtcNow.AddDays(7);
+        log.Info("still kept");
+        Assert.True(File.Exists(first));
+        _clock.UtcNow = _clock.UtcNow.AddDays(1);
+        log.Info("now too old");
+        Assert.False(File.Exists(first));
+        Assert.True(File.Exists(log.TodayPath));
+    }
+
+    [Fact]
     public void FileLog_Prune_Deletes8DayOld_Keeps6DayOld()
     {
         var log = new FileLog(_dir, "service", "[svc]", _clock);

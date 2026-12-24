@@ -137,6 +137,7 @@ public sealed class DeviceQueue : IDisposable
                 whyNot?.Invoke(_disposed ? Closed : Sealed);
                 return Task.FromResult<byte[]?>(null);
             }
+            if (priority == RequestPriority.Urgent && TtProtocol.IsSetSpeed(report)) DropStaleSpeeds(report);
             work.Node = _waiting[(int)priority].AddLast(work);
             if (ct.CanBeCanceled)
                 work.Registration = ct.Register(static s => { var (q, w) = ((DeviceQueue, Work))s!; q.CancelWaiting(w); }, (this, work));
@@ -209,6 +210,28 @@ public sealed class DeviceQueue : IDisposable
             Monitor.PulseAll(_gate);
         }
         if (Thread.CurrentThread != _worker) _worker.Join(WorkerJoinTimeout);
+    }
+
+    /// <summary>
+    /// Under _gate. An Urgent speed (a fail-safe's 100%) runs before waiting Fan requests, so an older Fan speed for the same port
+    /// would land after it and lower the fan again. Such a write is dropped; the engine sees it as not acknowledged.
+    /// </summary>
+    private void DropStaleSpeeds(byte[] urgent)
+    {
+        var fan = _waiting[(int)RequestPriority.Fan];
+        for (var node = fan.First; node is not null;)
+        {
+            var next = node.Next;
+            var work = node.Value;
+            if (TtProtocol.IsSetSpeed(work.Reports[0]) && work.Reports[0][3] == urgent[3])
+            {
+                fan.Remove(node);
+                work.Node = null;
+                work.Registration.Unregister();
+                GiveUp(work, "not sent: replaced by a 100% write");
+            }
+            node = next;
+        }
     }
 
     private void CancelWaiting(Work work)

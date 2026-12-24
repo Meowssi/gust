@@ -236,6 +236,46 @@ public class DeviceQueueTests
     }
 
     [Fact]
+    public async Task Queue_UrgentSpeed_DropsOlderSpeedForThatPortOnly()
+    {
+        var t = new FakeHidTransport { Responder = Echo };
+        using var q = new DeviceQueue(new Opener(t).Open, new FakeClock(), InLen);
+        var hold = new ManualResetEventSlim(false);
+        var busy = t.ScriptWrite(true, hold);
+        var blocker = q.RequestAsync(TtProtocol.Init(OutLen), RequestPriority.Fan, false, default);
+        Assert.True(busy.Entered.Wait(Wait));
+
+        var stale = TtProtocol.SetSpeed(1, 45, OutLen);
+        var other = TtProtocol.SetSpeed(2, 50, OutLen);
+        var read = TtProtocol.ReadFan(1, OutLen);
+        var full = TtProtocol.SetSpeed(1, 100, OutLen);
+        var staleTask = q.RequestAsync(stale, RequestPriority.Fan, true, default);
+        var otherTask = q.RequestAsync(other, RequestPriority.Fan, true, default);
+        var readTask = q.RequestAsync(read, RequestPriority.Fan, true, default);
+        var fullTask = q.RequestAsync(full, RequestPriority.Urgent, true, default);
+
+        Assert.Null(await staleTask); // answered at once, while the device is still busy
+        hold.Set();
+        await blocker;
+        Assert.NotNull(await fullTask);
+        Assert.NotNull(await otherTask);
+        Assert.NotNull(await readTask);
+        Assert.Equal([full, other, read], t.Writes.Skip(1));
+    }
+
+    [Fact]
+    public async Task Queue_LightingDoesNotFlush_RequestsDo()
+    {
+        var t = new FakeHidTransport { Responder = Echo };
+        using var q = new DeviceQueue(new Opener(t).Open, new FakeClock(), InLen);
+        q.SubmitLightingFrame(1, [Light(1), Light(1, 1)]);
+        WaitUntil(() => t.WriteCount == 2);
+        Assert.Equal(0, t.FlushCount);
+        Assert.NotNull(await q.RequestAsync(TtProtocol.ReadFan(1, OutLen), RequestPriority.Fan, true, default));
+        Assert.Equal(1, t.FlushCount);
+    }
+
+    [Fact]
     public async Task Queue_LightingCoalescesPerPort()
     {
         var t = new FakeHidTransport();

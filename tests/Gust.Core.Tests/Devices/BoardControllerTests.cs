@@ -285,6 +285,21 @@ public sealed class BoardControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Timeout_UrgentRepeated_OnePerFanStays()
+    {
+        _chip.Block = new ManualResetEventSlim(false);
+        var hang = _c.ReadFanAsync(1, RequestPriority.Fan, default);
+        Assert.True(_chip.Entered.Wait(2000));
+        // The watchdog repeats its 100% while the chip hangs: every caller gives up, the last write still lands.
+        var tries = Enumerable.Range(0, 4).Select(_ => Set(1, 100, RequestPriority.Urgent)).ToList();
+        foreach (var t in tries) Assert.False(await t);
+        _chip.Block.Set();
+        await hang;
+        Assert.True(await Set(1, 60));
+        Assert.Equal(1, _chip.Count("SetSoftware(1,100)"));
+    }
+
+    [Fact]
     public async Task Urgent_DropsQueuedFanWritesSamePort()
     {
         _chip.Block = new ManualResetEventSlim(false);
