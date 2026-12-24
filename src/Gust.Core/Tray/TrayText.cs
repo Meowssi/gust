@@ -14,7 +14,7 @@ public static class TrayText
     private const string WatchdogSuffix = " · fans 100%";
 
     /// <summary>
-    /// <c>CPU 54°C · GPU 47°C · Auto</c>; "Gust · no service" before any state. While the tray watchdog is
+    /// <c>CPU 54°C · GPU 47°C · Quiet</c>; "Gust · no service" before any state. While the tray watchdog is
     /// writing, " · fans 100%" is added. Never longer than <see cref="MaxTooltipLength"/>.
     /// </summary>
     public static string Tooltip(State? state, bool watchdogActive)
@@ -26,18 +26,8 @@ public static class TrayText
         return text.Length <= MaxTooltipLength ? text : text[..MaxTooltipLength];
     }
 
-    /// <summary>"Max now" while it is on, else the mode the control groups share, or "Mixed" when they disagree.</summary>
-    public static string ModeText(State state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        if (state.MaxNow) return "Max now";
-        return StateView.OverallMode(state) switch
-        {
-            FanMode.Auto => "Auto",
-            FanMode.Manual => "Manual",
-            _ => "Mixed",
-        };
-    }
+    /// <summary>The speed choice's name, or "Own speeds" for speeds set in an older Gust.</summary>
+    public static string ModeText(State state) => SpeedChoices.Current(state)?.ToString() ?? "Own speeds";
 
     /// <summary>A whole-degree temperature ("54°C"), or "--" when there is no reading.</summary>
     public static string Temperature(double? c) =>

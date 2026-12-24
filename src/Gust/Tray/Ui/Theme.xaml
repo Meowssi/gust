@@ -255,7 +255,7 @@
         </Setter>
     </Style>
 
-    <!-- Segmented mode switch: Manual / Auto / Max. -->
+    <!-- One choice in a segmented switch (the graph range). -->
     <Style x:Key="Segment" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource Text}" />
         <Setter Property="FontFamily" Value="{StaticResource Body}" />

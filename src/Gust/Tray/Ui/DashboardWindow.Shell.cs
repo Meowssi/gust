@@ -78,11 +78,7 @@ internal sealed partial class DashboardWindow
         // A window without the system frame hangs over the screen's edges while maximised: pull its content back in.
         StateChanged += (_, _) => Root.Margin = new Thickness(WindowState == WindowState.Maximized ? 8 : 0);
 
-        MaxSwitch.Click += (_, _) =>
-        {
-            var on = MaxSwitch.IsChecked == true;
-            if (!SendIfState(s => TrayCommands.MaxNowSwitch(s, on))) MaxSwitch.IsChecked = !on;
-        };
+        BuildSpeedChoices();
 
         // The Overview's lighting box always means "All fans"; one group or one fan is set on the Lighting page.
         foreach (var choice in ColourDot.Choices)
@@ -155,7 +151,6 @@ internal sealed partial class DashboardWindow
         Page.Visibility = section == Section.Case ? Visibility.Hidden : Visibility.Visible;
         CaseHost.Visibility = Shown(section == Section.Case);
         // The mode buttons sit with the panel they change.
-        SpeedSegment.Visibility = Shown(section == Section.Overview);
         ViewCase.Visibility = Shown(CaseAvailable && section is Section.Overview or Section.Fans);
         UpdateSpinning();
     }
@@ -176,6 +171,38 @@ internal sealed partial class DashboardWindow
 
     // ---- Overview ----
 
+    private readonly Dictionary<SpeedChoice, RadioButton> _speedButtons = [];
+
+    private void BuildSpeedChoices()
+    {
+        foreach (var choice in SpeedChoices.All)
+        {
+            var text = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = choice.ToString(), FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            text.Children.Add(new TextBlock { Text = SpeedChoices.Hint(choice), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 2) });
+            var button = new RadioButton { Style = (Style)FindResource("Chip"), Content = text, GroupName = "speed" };
+            System.Windows.Automation.AutomationProperties.SetName(button, $"{choice}, {SpeedChoices.Hint(choice)}");
+            button.Click += (_, _) => { if (!SendIfState(s => TrayCommands.Speed(s, choice))) Render(); }; // not sent: show the real one again
+            _speedButtons[choice] = button;
+            SpeedChoicesRow.Children.Add(button);
+        }
+    }
+
+    private void RenderSpeed(State s)
+    {
+        var now = SpeedChoices.Current(s);
+        foreach (var (choice, button) in _speedButtons) button.IsChecked = choice == now;
+        SpeedExplain.Text = SpeedChoices.Explain(now);
+        SpeedNow.Text = SpeedChoices.Now(s);
+    }
+
+    private void ClearSpeed()
+    {
+        foreach (var button in _speedButtons.Values) button.IsChecked = false;
+        SpeedExplain.Text = "Waiting for the Gust service…";
+        SpeedNow.Text = "";
+    }
+
     private void RenderOverview(State s)
     {
         var rpms = GroupView.FanSpeeds(s);
@@ -186,10 +213,7 @@ internal sealed partial class DashboardWindow
         CpuWord.Text = TempWord(Finite(s.CpuC));
         GpuWord.Text = TempWord(Finite(s.GpuC));
 
-        var group = GroupView.CurveChoices(s).FirstOrDefault(g => g.Id == _curveGroup);
-        SpeedHeading.Text = AutoPanel.Visibility == Visibility.Visible && group is not null ? $"{group.Name} curve" : "Fan speed";
-        MaxSwitch.IsChecked = s.MaxNow;
-        MaxSwitch.IsEnabled = _canSend;
+        RenderSpeed(s);
 
         var rows = GroupView.Rows(s).Select(r => (Row: r, Fans: StateView.SpinningFanCount(r.Group, s))).Where(x => x.Fans > 0).ToList();
         var layout = string.Join("|", rows.Select(x => $"{x.Row.Group.Id}:{x.Row.Group.Kind}"));
@@ -210,7 +234,7 @@ internal sealed partial class DashboardWindow
                 OverviewGroups.Children.Add(none);
             }
         }
-        foreach (var (row, fans) in rows) _overviewRows[row.Group.Id].Show(row, fans, s.MaxNow, StateView.RunsAny(s, row.Group));
+        foreach (var (row, fans) in rows) _overviewRows[row.Group.Id].Show(row, fans, StateView.RunsAny(s, row.Group));
 
         OverviewLighting.IsEnabled = _canSend;
         var look = TrayLighting.View(s, LightTarget.All).Look;
@@ -287,14 +311,14 @@ internal sealed partial class DashboardWindow
             Root.Click += (_, _) => owner.ShowSection(Section.Fans);
         }
 
-        public void Show(GroupRow row, int fanCount, bool maxNow, bool run)
+        public void Show(GroupRow row, int fanCount, bool run)
         {
             var g = row.Group;
             _name.Text = g.Name;
             _detail.Text = g.InputMissing ? $"No {GroupView.InputText(g.Input)} reading: running at 100%"
                 : $"{fanCount} {(fanCount == 1 ? "fan" : "fans")}" + (row.AverageRpm is { } avg ? $" · {avg:N0} rpm" : "");
             _detail.SetResourceReference(TextBlock.ForegroundProperty, g.InputMissing ? "Hot" : "Muted");
-            _value.Text = !run ? "Left alone" : maxNow ? "Max 100%" : g.Mode == FanMode.Auto ? $"Auto {g.TargetPercent}%" : $"{g.TargetPercent}%";
+            _value.Text = run ? $"{g.TargetPercent}%" : "Left alone";
             _value.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             System.Windows.Automation.AutomationProperties.SetName(Root, $"{_name.Text}, {_detail.Text}, {_value.Text}. Open Fans.");
         }

@@ -42,10 +42,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Icon _alarmIcon;
     private readonly NotifyIcon _notify;
     private readonly ContextMenuStrip _menu = new();
-    private readonly ToolStripMenuItem _modeManual = new("Manual");
-    private readonly ToolStripMenuItem _modeAuto = new("Auto");
-    private readonly ToolStripMenuItem _mode = new("Mode");
-    private readonly ToolStripMenuItem _maxNow = new("Max now");
+    private readonly ToolStripMenuItem _speed = new("Fan speed");
     private readonly PipeClient _pipe;
     private readonly TrayWatchdog _watchdog;
     private readonly RegisteredWaitHandle _showWait;
@@ -128,12 +125,10 @@ internal sealed class TrayApp : ApplicationContext
         _alarmIcon = DrawIcon(Color.FromArgb(210, 30, 30));
 
         var open = new ToolStripMenuItem("Open", null, (_, _) => ShowWindow());
-        _modeManual.Click += (_, _) => SendFromState(s => TrayCommands.Mode(s, FanMode.Manual));
-        _modeAuto.Click += (_, _) => SendFromState(s => TrayCommands.Mode(s, FanMode.Auto));
-        _mode.DropDownItems.AddRange([_modeManual, _modeAuto]);
-        _maxNow.Click += (_, _) => SendFromState(s => TrayCommands.MaxNowSwitch(s, !s.MaxNow));
+        foreach (var choice in SpeedChoices.All)
+            _speed.DropDownItems.Add(new ToolStripMenuItem(choice.ToString(), null, (_, _) => SendFromState(s => TrayCommands.Speed(s, choice))) { Tag = choice });
         var quit = new ToolStripMenuItem("Quit", null, (_, _) => Quit("Quit chosen from the tray menu"));
-        _menu.Items.AddRange([open, _mode, _maxNow, new ToolStripSeparator(), quit]);
+        _menu.Items.AddRange([open, _speed, new ToolStripSeparator(), quit]);
         _menu.Opening += (_, _) => UpdateMenu();
 
         _notify = new NotifyIcon
@@ -269,13 +264,9 @@ internal sealed class TrayApp : ApplicationContext
     private void UpdateMenu()
     {
         var s = _state;
-        var canSend = s is not null && _pipe.CanSendCommands;
-        _mode.Enabled = canSend;
-        _maxNow.Enabled = canSend;
-        var mode = s is null ? null : StateView.OverallMode(s); // null when the groups disagree: neither is ticked
-        _modeManual.Checked = s is { MaxNow: false } && mode == FanMode.Manual;
-        _modeAuto.Checked = s is { MaxNow: false } && mode == FanMode.Auto;
-        _maxNow.Checked = s?.MaxNow ?? false;
+        _speed.Enabled = s is not null && _pipe.CanSendCommands;
+        var now = s is null ? null : SpeedChoices.Current(s); // null for speeds from an older Gust: none is ticked
+        foreach (ToolStripMenuItem item in _speed.DropDownItems) item.Checked = now is { } c && (SpeedChoice)item.Tag! == c;
     }
 
     private void Balloon(string title, string text, ToolTipIcon icon)

@@ -36,7 +36,7 @@ using Size = System.Windows.Size;
 namespace Gust.Tray.Ui;
 
 /// <summary>
-/// The tray's window, with a sidebar: Overview (temperatures, the fan mode and speed or the Auto curve, the fan groups,
+/// The tray's window, with a sidebar: Overview (temperatures, the one fan speed choice, the fan groups,
 /// lighting and a history graph, live 5 minutes up to 24 hours), Fans (every fan as a live rotor), Lighting, the 3D view
 /// (AI build) and Settings, in the theme the user picked. It only shows
 /// what the service sends and sends commands built by <see cref="TrayCommands"/>; closing it closes the window
@@ -50,7 +50,6 @@ internal sealed partial class DashboardWindow : Window
     private readonly Action _requestHistory;
     private readonly FileLog _log;
     private readonly IClock _clock;
-    private readonly CommitSlider _all;
     private readonly CommitSlider _brightness;
     private readonly CommitSlider _speed;
     private readonly Dictionary<string, ControllerRow> _rows = new(StringComparer.Ordinal);
@@ -65,10 +64,6 @@ internal sealed partial class DashboardWindow : Window
     private bool _showEmptyHeaders;
     private string? _refused;
     private readonly System.Windows.Threading.DispatcherTimer _refusedTimer = new() { Interval = RefusedShownFor };
-    private readonly Dictionary<string, RadioButton> _curveGroupChips = new(StringComparer.Ordinal);
-    private readonly Dictionary<GroupInput, RadioButton> _inputChips = [];
-    private string _curveGroup = GustSettings.CaseId;
-    private string _curveChoicesKey = "";
     private readonly Dictionary<LightEffect, RadioButton> _effectChips = [];
     private readonly List<Button> _swatches = [];
     private LightTarget _lightTarget = LightTarget.All;
@@ -93,8 +88,6 @@ internal sealed partial class DashboardWindow : Window
     private RescueStatus _rescue = RescueStatus.Idle;
     private bool _updating;
     private TimeSpan? _stateStreamStart; // when the first state after (re)connecting arrived: the board search time counts from here
-    private bool _curveDirty;
-    private readonly string _curveHelp;
     private bool _spinning;
 
     public DashboardWindow(Func<IReadOnlyList<object>, bool> send, Action requestHistory, FileLog log, IClock clock, Icon icon)
@@ -117,32 +110,10 @@ internal sealed partial class DashboardWindow : Window
         GpuTitle.Text = TrayText.GpuSectionTitle;
         _refusedTimer.Tick += (_, _) => ClearRefused();
 
-        _all = new CommitSlider(AllSlider, clock, v => SendIfState(s => TrayCommands.AllManual(s, v)));
-        _all.Moving += v => ManualValue.Text = v.ToString(CultureInfo.CurrentCulture);
         _brightness = new CommitSlider(BrightnessSlider, clock, v => SendLighting(l => l with { BrightnessPercent = v }));
         _brightness.Moving += v => BrightnessValue.Text = $"{v}%";
         _speed = new CommitSlider(SpeedSlider, clock, v => SendLighting(l => l with { Speed = v }));
         _speed.Moving += v => SpeedValue.Text = SpeedName(v);
-
-        ModeManual.Click += (_, _) => SendIfState(s => TrayCommands.Mode(s, FanMode.Manual));
-        ModeAuto.Click += (_, _) => SendIfState(s => TrayCommands.Mode(s, FanMode.Auto));
-        ModeMax.Click += (_, _) => SendIfState(s => TrayCommands.MaxNowSwitch(s, true));
-        PresetQuiet.Click += (_, _) => SendIfState(s => TrayCommands.AllManual(s, 40));
-        PresetNormal.Click += (_, _) => SendIfState(s => TrayCommands.AllManual(s, 70));
-        PresetFull.Click += (_, _) => SendIfState(s => TrayCommands.AllManual(s, 100));
-
-        Curve.Edited += OnCurveEdited;
-        CurveApply.Click += (_, _) => ApplyCurve();
-        _curveHelp = CurveMessage.Text;
-        CurveReset.Click += (_, _) => { _curveDirty = false; ShowCurveHelp(); Render(); };
-        foreach (var input in Enum.GetValues<GroupInput>())
-        {
-            var chip = new RadioButton { Style = (Style)FindResource("Chip"), Content = GroupView.InputText(input), GroupName = "curveinput" };
-            var i = input;
-            chip.Click += (_, _) => SendIfState(s => TrayCommands.GroupInput(s, _curveGroup, i));
-            _inputChips[input] = chip;
-            CurveInputs.Children.Add(chip);
-        }
 
         foreach (var effect in Enum.GetValues<LightEffect>())
         {
@@ -316,9 +287,7 @@ internal sealed partial class DashboardWindow : Window
             RenderStatus();
             var s = _state;
             ControlPanel.IsEnabled = _canSend;
-            SpeedSegment.IsEnabled = _canSend;
             OverviewLighting.IsEnabled = _canSend;
-            MaxSwitch.IsEnabled = _canSend;
             LightingPanel.IsEnabled = _canSend;
             GroupRows.IsEnabled = _canSend;
             BoardRows.IsEnabled = _canSend;
@@ -333,7 +302,7 @@ internal sealed partial class DashboardWindow : Window
                 SpinningCount.Text = "";
                 OverviewGroups.Children.Clear();
                 ClearSpark();
-                MaxSwitch.IsChecked = false; // Max ends when the service does
+                ClearSpeed();
                 FanAppBanners.Children.Clear();
                 _fanAppLayout = "";
                 MenuFanAppsSection.Visibility = Visibility.Collapsed;
@@ -348,25 +317,6 @@ internal sealed partial class DashboardWindow : Window
             RenderBoardFans(s);
             RenderFanApps(s);
             RenderMenuFanApps(s);
-            // The global controls stand for every control group (every non-pump group with a controlled fan).
-            var mode = StateView.OverallMode(s);
-            ModeManual.IsChecked = !s.MaxNow && mode == FanMode.Manual;
-            ModeAuto.IsChecked = !s.MaxNow && mode == FanMode.Auto;
-            ModeMax.IsChecked = s.MaxNow;
-            ManualPanel.Visibility = ModeManual.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            // Mixed modes (neither button lit) still show the curve, so a group's curve stays reachable.
-            AutoPanel.Visibility = !s.MaxNow && mode != FanMode.Manual ? Visibility.Visible : Visibility.Collapsed;
-            MaxPanel.Visibility = s.MaxNow ? Visibility.Visible : Visibility.Collapsed;
-            // Control groups with different speeds: the slider shows the highest, and the label says so.
-            var shared = StateView.SharedManualSpeed(s);
-            if (shared is { } sp) _all.ShowServiceValue(sp.Percent);
-            ManualValue.Text = _all.Value.ToString(CultureInfo.CurrentCulture);
-            AllLabel.Text = shared is { Mixed: true } ? "Mixed" : "every fan";
-
-            RenderCurveChoices(s);
-            CurveApply.IsEnabled = _curveDirty && _canSend && CurveErrorMessage(Curve.Points) is null;
-            CurveReset.IsEnabled = _curveDirty;
-
             RenderGroups(s);
             RenderLighting(s);
             RenderOverview(s);
@@ -423,58 +373,6 @@ internal sealed partial class DashboardWindow : Window
         ConnectionText.Text = text;
     }
 
-    /// <summary>The group and input pickers and the curve, for the selected group.</summary>
-    private void RenderCurveChoices(State s)
-    {
-        var choices = GroupView.CurveChoices(s);
-        if (choices.All(g => g.Id != _curveGroup))
-        {
-            _curveGroup = GustSettings.CaseId; // the selected group is gone, or has no fans any more
-            _curveDirty = false;
-            ShowCurveHelp();
-        }
-        var key = string.Join("|", choices.Select(g => g.Id + "=" + g.Name));
-        if (key != _curveChoicesKey)
-        {
-            _curveChoicesKey = key;
-            CurveGroups.Children.Clear();
-            _curveGroupChips.Clear();
-            foreach (var g in choices)
-            {
-                var id = g.Id;
-                var chip = new RadioButton { Style = (Style)FindResource("Chip"), Content = g.Name, GroupName = "curvegroup" };
-                chip.Click += (_, _) => SelectCurveGroup(id);
-                _curveGroupChips[id] = chip;
-                CurveGroups.Children.Add(chip);
-            }
-        }
-        foreach (var (id, chip) in _curveGroupChips) chip.IsChecked = id == _curveGroup;
-        var group = choices.FirstOrDefault(g => g.Id == _curveGroup);
-        foreach (var (input, chip) in _inputChips) chip.IsChecked = group is not null && input == group.Input;
-        CurveExplain.Text = group is null ? "" : GroupView.CurveSentence(s, group);
-        Curve.CurrentTemp = group is null ? null : GroupView.CurveTemp(s, group);
-        if (group is null) { Curve.InvalidateVisual(); return; }
-        Curve.FloorPercent = group.FloorPercent;
-        if (!_curveDirty) Curve.SetPoints(group.Curve);
-        else Curve.InvalidateVisual();
-    }
-
-    private void SelectCurveGroup(string id)
-    {
-        if (id == _curveGroup) return;
-        _curveGroup = id;
-        _curveDirty = false; // unapplied edits belong to the group they were made on
-        ShowCurveHelp();
-        Render();
-    }
-
-    /// <summary>The line under the curve says how to edit it, until there is something else to say.</summary>
-    private void ShowCurveHelp()
-    {
-        CurveMessage.Text = _curveHelp;
-        CurveMessage.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-    }
-
     private void RenderGroups(State s)
     {
         var rows = GroupView.Rows(s);
@@ -482,7 +380,7 @@ internal sealed partial class DashboardWindow : Window
         // cards still count them). A controller with no card is also left out of the spinning summary below.
         var groupOf = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var c in s.Controllers.Where(IsUsbController)) groupOf.TryAdd(c.Key, StateView.GroupIdOf(s, c.Key)); // a duplicate key: the first wins
-        var layout = string.Join("|", rows.Select(r => $"{r.Group.Id}:{r.Group.FloorPercent}"))
+        var layout = string.Join("|", rows.Select(r => r.Group.Id))
             + "||" + string.Join("|", s.Controllers.Where(IsUsbController).Select(c => $"{c.Key}>{groupOf[c.Key]}"));
         var names = ControllerNames(s);
         if (layout != _layout)
@@ -493,7 +391,7 @@ internal sealed partial class DashboardWindow : Window
             _groupSections.Clear();
             foreach (var r in rows)
             {
-                var section = new GroupSection(this, r.Group.Id, r.Group.Name, r.Group.FloorPercent);
+                var section = new GroupSection(r.Group.Name);
                 _groupSections[r.Group.Id] = section;
                 GroupRows.Children.Add(section.Root);
                 for (var i = 0; i < s.Controllers.Count; i++)
@@ -506,7 +404,7 @@ internal sealed partial class DashboardWindow : Window
                 }
             }
         }
-        foreach (var r in rows) _groupSections[r.Group.Id].Show(r, StateView.SpinningFanCount(r.Group, s), s.MaxNow);
+        foreach (var r in rows) _groupSections[r.Group.Id].Show(r, StateView.SpinningFanCount(r.Group, s), StateView.RunsAny(s, r.Group));
 
         var tints = Tints(s);
         var index = 0;
@@ -680,7 +578,7 @@ internal sealed partial class DashboardWindow : Window
 
     /// <summary>
     /// Builds the commands from the latest state and sends them. False when not everything was sent: no state, not connected, or the change
-    /// was refused (logged and shown in the status line and on the curve message line, so a refused change never crashes the tray).
+    /// was refused (logged and shown in the status line, so a refused change never crashes the tray).
     /// The status line's message goes on the next change that is not refused, or after 10 s.
     /// </summary>
     private bool SendIfState(Func<State, IReadOnlyList<object>> build)
@@ -692,8 +590,6 @@ internal sealed partial class DashboardWindow : Window
         {
             var reason = ex.ParamName is { } p ? ex.Message.Replace($" (Parameter '{p}')", "", StringComparison.Ordinal) : ex.Message;
             _log.Error($"Could not send a change: {reason}");
-            CurveMessage.Text = $"Not applied: {reason}.";
-            CurveMessage.SetResourceReference(TextBlock.ForegroundProperty, "Hot");
             _refused = $"Not applied: {reason}.";
             _refusedTimer.Stop();
             _refusedTimer.Start();
@@ -725,38 +621,6 @@ internal sealed partial class DashboardWindow : Window
     /// <summary>Changes the chosen target's look (All fans, a group or a fan), starting from the look it shows now.</summary>
     private void SendLighting(Func<LightingSettings, LightingSettings> change) =>
         SendIfState(s => TrayCommands.LightingFor(s, _lightTarget, change(TrayLighting.View(s, _lightTarget).Look)));
-
-    private void OnCurveEdited()
-    {
-        _curveDirty = true;
-        var error = CurveErrorMessage(Curve.Points);
-        CurveMessage.Text = error ?? "Not applied yet. Apply sends it to the service.";
-        CurveMessage.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Muted" : "Hot");
-        CurveApply.IsEnabled = error is null && _canSend;
-        CurveReset.IsEnabled = true;
-    }
-
-    private void ApplyCurve()
-    {
-        if (CurveErrorMessage(Curve.Points) is not null) return;
-        if (_updating || !_canSend || _state is null) return; // nothing would be sent: keep the edit
-        var points = Curve.Points.ToArray();
-        var groupId = _curveGroup;
-        if (!SendIfState(s => TrayCommands.GroupCurve(s, groupId, points))) return; // refused: keep the edit and its message
-        _curveDirty = false;
-        CurveMessage.Text = "Curve applied.";
-        CurveMessage.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        CurveApply.IsEnabled = false;
-        CurveReset.IsEnabled = false;
-    }
-
-    /// <summary>The curve check for the selected group, with that group's floor, the same check TrayCommands.GroupCurve makes.</summary>
-    private string? CurveErrorMessage(IReadOnlyList<CurvePoint> points)
-    {
-        var floor = _state?.Groups.FirstOrDefault(g => g.Id == _curveGroup)?.FloorPercent ?? Curve.FloorPercent;
-        var bad = Gust.Core.Settings.SettingsValidator.ValidateCurve(points, floor);
-        return bad is null ? null : char.ToUpperInvariant(bad[0]) + bad[1..] + ".";
-    }
 
     private void PickCustomColour()
     {
@@ -1146,7 +1010,6 @@ internal sealed partial class DashboardWindow : Window
         CpuGauge.InvalidateVisual();
         GpuGauge.InvalidateVisual();
         RpmSpark.InvalidateVisual();
-        Curve.InvalidateVisual();
         Render();
         RenderChart();
     }
@@ -1186,26 +1049,21 @@ internal sealed partial class DashboardWindow : Window
     /// <summary>A reading that cannot be drawn (NaN or infinite) shows as no reading.</summary>
     private static double? Finite(double? v) => v is { } x && double.IsFinite(x) ? x : null;
 
-    // ---- One group: name, fan count, its own speed, and the controllers whose first fan is in it ----
+    // ---- One group: name, fan count, its speed now, and the controllers whose first fan is in it ----
 
     private sealed class GroupSection
     {
-        private readonly string _id;
         private readonly TextBlock _name;
         private readonly TextBlock _detail;
-        private readonly TextBlock _right = new() { FontSize = 12.5, Foreground = Palette.Brush(Palette.Muted), HorizontalAlignment = HorizontalAlignment.Right };
-        private readonly StackPanel _sliderPanel = new() { Width = 230, VerticalAlignment = VerticalAlignment.Center };
-        private readonly TextBlock _sliderValue;
-        private readonly CommitSlider _commit;
+        private readonly TextBlock _right = new() { FontSize = 12.5, Foreground = Palette.Brush(Palette.Muted), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
 
         public StackPanel Root { get; } = new() { Margin = new Thickness(0, 14, 0, 0) };
 
         /// <summary>The controller cards of this group (read only).</summary>
         public StackPanel Controllers { get; } = new();
 
-        public GroupSection(DashboardWindow owner, string id, string name, int floor)
+        public GroupSection(string name)
         {
-            _id = id;
             var header = new Grid { Margin = new Thickness(0, 0, 0, 2) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1217,32 +1075,19 @@ internal sealed partial class DashboardWindow : Window
             label.Children.Add(_detail);
             header.Children.Add(label);
 
-            var slider = new Slider { Minimum = floor, Maximum = 100 }; // never below the group's floor
-            _sliderValue = new TextBlock { FontFamily = Palette.Display, FontSize = 15, Foreground = Palette.Brush(Palette.Text), HorizontalAlignment = HorizontalAlignment.Right };
-            var top = new Grid();
-            top.Children.Add(new TextBlock { Text = "This group", FontSize = 12, Foreground = Palette.Brush(Palette.Muted) });
-            top.Children.Add(_sliderValue);
-            _sliderPanel.Children.Add(top);
-            _sliderPanel.Children.Add(slider);
-            var right = new Grid { Width = 230, VerticalAlignment = VerticalAlignment.Center };
-            right.Children.Add(_sliderPanel);
-            right.Children.Add(_right);
-            Grid.SetColumn(right, 1);
-            header.Children.Add(right);
+            Grid.SetColumn(_right, 1);
+            header.Children.Add(_right);
 
             Root.Children.Add(new Border
             {
                 Child = header, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Palette.Brush(Palette.Line), Padding = new Thickness(0, 0, 0, 8),
             });
             Root.Children.Add(Controllers);
-
-            _commit = new CommitSlider(slider, owner._clock, v => owner.SendIfState(s =>
-                s.Groups.Any(g => g.Id == _id) ? TrayCommands.GroupManual(s, _id, v) : []));
-            _commit.Moving += v => _sliderValue.Text = $"{v}%";
         }
 
         /// <param name="fanCount">The group's fans with something plugged in (<see cref="StateView.SpinningFanCount"/>).</param>
-        public void Show(GroupRow row, int fanCount, bool maxNow)
+        /// <param name="run">Whether Gust runs any of them (<see cref="StateView.RunsAny"/>).</param>
+        public void Show(GroupRow row, int fanCount, bool run)
         {
             var g = row.Group;
             _name.Text = g.Name; // a rename keeps the card, so its name is set on every update
@@ -1255,12 +1100,7 @@ internal sealed partial class DashboardWindow : Window
             _detail.Foreground = g.InputMissing ? alarm : Palette.Brush(Palette.Muted);
             _name.Foreground = g.InputMissing ? alarm : Palette.Brush(Palette.Text);
 
-            var slider = !maxNow && g.Mode == FanMode.Manual && row.SliderEnabled;
-            _sliderPanel.Visibility = slider ? Visibility.Visible : Visibility.Collapsed;
-            _right.Visibility = slider ? Visibility.Collapsed : Visibility.Visible;
-            _right.Text = fanCount == 0 ? "" : maxNow ? "Max, 100%" : g.Mode == FanMode.Auto ? $"Auto, {g.TargetPercent}%" : $"Manual, {g.TargetPercent}%";
-            _commit.ShowServiceValue(g.ManualSpeed);
-            _sliderValue.Text = $"{_commit.Value}%";
+            _right.Text = fanCount == 0 ? "" : run ? $"{g.TargetPercent}%" : "Left alone";
         }
     }
 
@@ -1491,12 +1331,12 @@ internal sealed partial class DashboardWindow : Window
                     [B(1, "GPU Fan 1", 1450, true), B(2, "GPU Fan 2", 1100, false)], FanSourceIds.GraphicsCard),
             ],
             [
-                new GroupState(GustSettings.CaseId, "Case fans", GroupKind.Case, mode, 70, FanCurve.Default, GroupInput.CpuGpuHotter, FanFloors.Case, 70, false,
+                new GroupState(GustSettings.CaseId, "Case fans", GroupKind.Case, mode, 70, FanCurve.Default, GroupInput.CpuGpuHotter, FanFloors.Case, 87, false,
                     [.. Keys(Trio, 5), .. Keys(Quad1, 5), $"mb|{Board}|0", $"mb|{Board}|2"]),
                 new GroupState(GustSettings.PumpId, "Pump", GroupKind.Pump, FanMode.Manual, 100, [new CurvePoint(50, 70), new CurvePoint(80, 100)], GroupInput.CpuGpuHotter, FanFloors.Pump, 100, false,
                     [$"mb|{Board}|1"]),
-                new GroupState(GustSettings.GpuId, "Graphics card", GroupKind.Gpu, FanMode.Auto, 100, [new CurvePoint(50, 40), new CurvePoint(80, 100)], GroupInput.Gpu, FanFloors.Case, 100, false, [$"gpu|{Card}|1", $"gpu|{Card}|2"]),
-                new GroupState("ctrl-1", "Controller 1", GroupKind.Custom, mode, 60, FanCurve.Default, GroupInput.Gpu, FanFloors.Case, 60, false, Keys(Quad2, 5)),
+                new GroupState(GustSettings.GpuId, "Graphics card", GroupKind.Gpu, mode, 100, FanCurve.Default, GroupInput.CpuGpuHotter, FanFloors.Case, 87, false, [$"gpu|{Card}|1", $"gpu|{Card}|2"]),
+                new GroupState("ctrl-1", "Controller 1", GroupKind.Custom, mode, 60, FanCurve.Default, GroupInput.CpuGpuHotter, FanFloors.Case, 87, false, Keys(Quad2, 5)),
             ],
             maxNow, lighting, alarms, [new FanAppState("afterburner", "MSI Afterburner", true, autoClose)],
             [new ReadingState("lhm|/intelcpu/0/temperature/0", "CPU Package", 72), new ReadingState("lhm|/nvme/0/temperature/0", "Drive: Samsung SSD 990 PRO", 41)], new Gust.Core.Settings.CaseSetup("lian-li-o11-vision", "dual", "side", new()

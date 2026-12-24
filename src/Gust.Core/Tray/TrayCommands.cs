@@ -11,79 +11,47 @@ namespace Gust.Core.Tray;
 /// The commands one change in the tray sends, given the service's last <see cref="State"/>: nothing when
 /// nothing changes (commands are sent only on change), and never an invalid command (a value outside the
 /// service's rules throws, so a bug is loud instead of a silently refused line).
-/// <para>
-/// A manual speed while the mode is Auto, or while Max now is on, is preceded by a manual mode command
-/// (<c>setMode Manual</c> for all fans, <c>setGroupMode Manual</c> for one group): the speed commands only
-/// change the stored manual speeds, so without it the press would appear to do nothing. The global commands
-/// (all fans, mode) cover every non-pump group except a graphics-card group with no controlled fan (<see cref="StateView.ControlGroups"/>).
-/// </para>
 /// </summary>
 public static class TrayCommands
 {
     private const int V = MessageCodec.ProtocolVersion;
 
-    public static IReadOnlyList<object> AllManual(State current, int percent)
+    /// <summary>
+    /// Sets the one speed choice: every group gets it, also those with no fan yet, so a fan handed over later runs the same; pump groups
+    /// go to 100%. A group's curve and speed go before its mode, so a half-sent change never starts a mode with old values. Ends Max now.
+    /// Everything is sent every time: <paramref name="current"/> may not show a choice made a moment ago, and the last press must win.
+    /// </summary>
+    public static IReadOnlyList<object> Speed(State current, SpeedChoice choice)
     {
         ArgumentNullException.ThrowIfNull(current);
-        if (SettingsValidator.ValidateSpeed(percent) is { } bad) throw new ArgumentOutOfRangeException(nameof(percent), percent, bad);
-        var groups = GlobalGroups(current);
-        if (!NeedsManualFirst(current) && groups.All(g => g.ManualSpeed == percent)) return [];
-        return NeedsManualFirst(current) ? [new SetMode(V, FanMode.Manual), new SetAllManual(V, percent)] : [new SetAllManual(V, percent)];
+        if (!Enum.IsDefined(choice)) throw new ArgumentOutOfRangeException(nameof(choice));
+        List<object> commands = [.. current.Groups.SelectMany(g => GroupSpeed(g, choice))];
+        if (current.MaxNow) commands.Add(new MaxNow(V, false));
+        return commands; // (a mode command ends Max now too)
     }
 
-    /// <summary>Throws <see cref="ArgumentException"/> for an unknown group or a speed outside the group's floor-100.</summary>
-    public static IReadOnlyList<object> GroupManual(State current, string groupId, int percent)
+    private static IEnumerable<object> GroupSpeed(GroupState g, SpeedChoice choice)
     {
-        ArgumentNullException.ThrowIfNull(current);
-        var g = Find(current, groupId);
-        if (SettingsValidator.ValidateSpeed(percent, g.FloorPercent) is { } bad) throw new ArgumentException($"group {g.Id}: {bad}", nameof(percent));
-        var manualFirst = g.Mode == FanMode.Auto || current.MaxNow;
-        if (!manualFirst && g.ManualSpeed == percent) return [];
-        return manualFirst
-            ? [new SetGroupMode(V, g.Id, FanMode.Manual), new SetGroupManual(V, g.Id, percent)]
-            : [new SetGroupManual(V, g.Id, percent)];
+        if (g.Kind == GroupKind.Pump || SpeedChoices.Curve(choice) is not { } curve)
+        {
+            yield return new SetGroupManual(V, g.Id, 100);
+            yield return new SetGroupMode(V, g.Id, FanMode.Manual);
+            yield break;
+        }
+        yield return new SetGroupCurve(V, g.Id, [.. curve]);
+        yield return new SetGroupInput(V, g.Id, GroupInput.CpuGpuHotter);
+        yield return new SetGroupMode(V, g.Id, FanMode.Auto);
     }
 
-    /// <summary>Picking a mode also ends Max now, so the current mode is sent again while Max now is on.</summary>
-    public static IReadOnlyList<object> Mode(State current, FanMode mode)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        return GlobalGroups(current).All(g => g.Mode == mode) && !current.MaxNow ? [] : [new SetMode(V, mode)];
-    }
+    /// <summary>
+    /// The commands that bring a group in line with the current choice before a fan joins it: a graphics card group nothing ran in may
+    /// still hold its first settings. Nothing for a pump group, or while the speeds come from an older Gust.
+    /// </summary>
+    private static IEnumerable<object> InLine(State current, GroupState? g) =>
+        g is { Kind: not GroupKind.Pump } && !current.MaxNow && SpeedChoices.Current(current) is { } choice && !SpeedChoices.Has(g, choice) ? GroupSpeed(g, choice) : [];
 
-    /// <summary>Picking a group's mode also ends Max now, so its current mode is sent again while Max now is on.</summary>
-    public static IReadOnlyList<object> GroupMode(State current, string groupId, FanMode mode)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        var g = Find(current, groupId);
-        return g.Mode == mode && !current.MaxNow ? [] : [new SetGroupMode(V, g.Id, mode)];
-    }
-
-    /// <summary>Throws <see cref="ArgumentException"/> for an unknown group or a curve the group's floor refuses.</summary>
-    public static IReadOnlyList<object> GroupCurve(State current, string groupId, IReadOnlyList<CurvePoint> points)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        var g = Find(current, groupId);
-        if (SettingsValidator.ValidateCurve(points, g.FloorPercent) is { } bad) throw new ArgumentException($"group {g.Id}: {bad}", nameof(points));
-        return g.Curve.SequenceEqual(points) ? [] : [new SetGroupCurve(V, g.Id, points.ToArray())];
-    }
-
-    public static IReadOnlyList<object> GroupInput(State current, string groupId, GroupInput input)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        var g = Find(current, groupId);
-        if (input is not (Fans.GroupInput.Cpu or Fans.GroupInput.Gpu or Fans.GroupInput.CpuGpuHotter))
-            throw new ArgumentException("unknown input", nameof(input));
-        return g.Input == input ? [] : [new SetGroupInput(V, g.Id, input)];
-    }
-
-    public static IReadOnlyList<object> MaxNowSwitch(State current, bool on)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        return on == current.MaxNow ? [] : [new MaxNow(V, on)];
-    }
+    private static GroupState? GroupOf(State current, string fanKey) =>
+        current.Groups.FirstOrDefault(g => g.FanKeys.Contains(fanKey, StringComparer.Ordinal));
 
     public static IReadOnlyList<object> Lighting(State current, LightingSettings lighting)
     {
@@ -156,7 +124,8 @@ public static class TrayCommands
             ?? throw new ArgumentException($"no fan {fanKey}", nameof(fanKey));
         if (!port.CanControl) throw new ArgumentException($"{port.Name} can't be controlled", nameof(fanKey));
         var isOn = port.Controlled && !port.Releasing; // a fan being given back is off already; turning it on cancels the release
-        return isOn == on ? [] : [new SetHandedOver(V, key.ToString(), on)];
+        if (isOn == on) return [];
+        return [.. on ? InLine(current, GroupOf(current, key.ToString())) : [], new SetHandedOver(V, key.ToString(), on)];
     }
 
     /// <summary>Moves a fan to another group. Nothing when it is already there; throws <see cref="ArgumentException"/> for an unknown group or a bad key.</summary>
@@ -165,7 +134,7 @@ public static class TrayCommands
         ArgumentNullException.ThrowIfNull(current);
         var key = ParseKey(fanKey).ToString();
         var g = Find(current, groupId);
-        return g.FanKeys.Contains(key, StringComparer.Ordinal) ? [] : [new SetFanGroup(V, key, g.Id)];
+        return g.FanKeys.Contains(key, StringComparer.Ordinal) ? [] : [.. InLine(current, g), new SetFanGroup(V, key, g.Id)];
     }
 
     /// <summary>Closes another fan app now (the user pressed the button). Throws <see cref="ArgumentException"/> for an empty id.</summary>
@@ -280,11 +249,6 @@ public static class TrayCommands
     }
 
     /// <summary>
-    /// The wizard's "control them all with safe curves": hands over every motherboard and graphics card fan that can be controlled
-    /// and is not handed over yet, after putting the ticked pump headers in the pump group. Pump groups stay Manual 100% (their default);
-    /// the rest follow their group's default curve.
-    /// </summary>
-    /// <summary>
     /// "Give them back": every motherboard header Gust drives with nothing on it goes back to the board (an older setup handed them
     /// over). The board runs them as before Gust; nothing here writes a speed.
     /// </summary>
@@ -320,6 +284,7 @@ public static class TrayCommands
     {
         ArgumentNullException.ThrowIfNull(current);
         var commands = new List<object>(ConfirmPumps(current, pumpKeys));
+        var inLine = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in new[] { FanSourceIds.Motherboard, FanSourceIds.GraphicsCard })
             foreach (var row in StateView.ChipFans(current, source))
             {
@@ -327,18 +292,17 @@ public static class TrayCommands
                 if (PumpGuess.NamedLikePump(row.Name) && !pumpKeys.Contains(row.FanKey)) continue;
                 // An empty header (nothing has ever spun on it) is not handed over: a fan at 100% with 0 rpm only misleads.
                 if (row.NoFan) continue;
-                if (row.CanControl && !row.Gone && !(row.Controlled && !row.Releasing)) commands.Add(new SetHandedOver(V, row.FanKey, true));
+                if (row.CanControl && !row.Gone && !(row.Controlled && !row.Releasing))
+                {
+                    if (GroupOf(current, row.FanKey) is { } g && inLine.Add(g.Id)) commands.AddRange(InLine(current, g));
+                    commands.Add(new SetHandedOver(V, row.FanKey, true));
+                }
             }
         return commands;
     }
 
     private static FanKey ParseKey(string fanKey) =>
         FanKey.TryParse(fanKey, out var key) ? key : throw new ArgumentException($"bad fan key {fanKey}", nameof(fanKey));
-
-    /// <summary>The groups the global commands change (<see cref="StateView.ControlGroups"/>): never a pump group, nor a graphics-card group without controlled fans.</summary>
-    private static IReadOnlyList<GroupState> GlobalGroups(State current) => StateView.ControlGroups(current);
-
-    private static bool NeedsManualFirst(State current) => current.MaxNow || GlobalGroups(current).Any(g => g.Mode == FanMode.Auto);
 
     private static GroupState Find(State current, string groupId) =>
         current.Groups.FirstOrDefault(g => g.Id == groupId) ?? throw new ArgumentException($"no group {groupId}", nameof(groupId));

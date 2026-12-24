@@ -73,14 +73,6 @@
                             <TextBlock Text="View in 3D" />
                         </StackPanel>
                     </Button>
-                    <Border x:Name="SpeedSegment" DockPanel.Dock="Right" Background="{DynamicResource SegmentBack}" BorderBrush="{DynamicResource PanelEdge}"
-                            BorderThickness="{DynamicResource PillEdge}" CornerRadius="{DynamicResource SegmentOuterRadius}" Padding="3" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="ModeManual" Style="{StaticResource Segment}" Content="Manual" GroupName="mode" WindowChrome.IsHitTestVisibleInChrome="True" />
-                            <RadioButton x:Name="ModeAuto" Style="{StaticResource Segment}" Content="Auto" GroupName="mode" WindowChrome.IsHitTestVisibleInChrome="True" />
-                            <RadioButton x:Name="ModeMax" Style="{StaticResource Segment}" Content="Max" GroupName="mode" WindowChrome.IsHitTestVisibleInChrome="True" />
-                        </StackPanel>
-                    </Border>
                 </DockPanel>
             </Border>
 
@@ -148,64 +140,13 @@
                         <TextBlock x:Name="PawnIoLine" Style="{StaticResource Note}" FontSize="12" Margin="4,8,0,0" Visibility="Collapsed"
                                    Text="CPU temperature needs the PawnIO driver. Run the Gust installer again to add it." />
 
-                        <!-- Fan speed: what the toolbar's Manual / Auto / Max shows. -->
+                        <!-- Fan speed: one choice for every fan (made in SetUpShell). -->
                         <Border Style="{StaticResource PanelBorder}" Margin="0,14,0,0">
                             <StackPanel x:Name="ControlPanel">
-                                <TextBlock x:Name="SpeedHeading" Text="Fan speed" Style="{StaticResource Heading}" />
-
-                                <!-- Manual -->
-                                <StackPanel x:Name="ManualPanel" Margin="0,8,0,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock x:Name="ManualValue" Text="70" FontFamily="{StaticResource Display}" FontSize="48" FontWeight="SemiBold" Foreground="{DynamicResource Text}" />
-                                        <TextBlock Text="%" FontFamily="{StaticResource Display}" FontSize="22" Foreground="{DynamicResource Muted}" VerticalAlignment="Bottom" Margin="4,0,0,11" />
-                                        <TextBlock x:Name="AllLabel" Text="every fan" Style="{StaticResource Note}" VerticalAlignment="Bottom" Margin="14,0,0,13" />
-                                    </StackPanel>
-                                    <Slider x:Name="AllSlider" Minimum="30" Maximum="100" Margin="0,4,0,0" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                        <Button x:Name="PresetQuiet" Style="{StaticResource Preset}" Content="Quiet  40%" />
-                                        <Button x:Name="PresetNormal" Style="{StaticResource Preset}" Content="Normal  70%" />
-                                        <Button x:Name="PresetFull" Style="{StaticResource Preset}" Content="Full  100%" />
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <!-- Auto -->
-                                <StackPanel x:Name="AutoPanel" Margin="0,12,0,0" Visibility="Collapsed">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock Text="Which fans" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,14,8" />
-                                        <WrapPanel x:Name="CurveGroups" Grid.Column="1" />
-                                        <TextBlock Grid.Row="1" Text="Temperature to watch" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,14,10" />
-                                        <WrapPanel x:Name="CurveInputs" Grid.Row="1" Grid.Column="1" Margin="0,0,0,2" />
-                                    </Grid>
-                                    <TextBlock x:Name="CurveExplain" Style="{StaticResource Note}" Foreground="{DynamicResource Text}" FontSize="13" Margin="0,2,0,0" />
-                                    <ui:CurveEditor x:Name="Curve" Height="230" Margin="0,4,0,0" />
-                                    <Grid Margin="0,8,0,0">
-                                        <TextBlock x:Name="CurveMessage" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,230,0"
-                                                   Text="Drag a point, or use the arrow keys. Double-click to add one, right-click to remove it." />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button x:Name="CurveReset" Style="{StaticResource Ghost}" Content="Undo changes" Margin="0,0,8,0" IsEnabled="False" />
-                                            <Button x:Name="CurveApply" Style="{StaticResource Primary}" Content="Apply curve" IsEnabled="False" />
-                                        </StackPanel>
-                                    </Grid>
-                                </StackPanel>
-
-                                <!-- Max -->
-                                <StackPanel x:Name="MaxPanel" Margin="0,8,0,0" Visibility="Collapsed">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="100" FontFamily="{StaticResource Display}" FontSize="48" FontWeight="SemiBold" Foreground="{DynamicResource Text}" />
-                                        <TextBlock Text="%" FontFamily="{StaticResource Display}" FontSize="22" Foreground="{DynamicResource Muted}" VerticalAlignment="Bottom" Margin="4,0,0,11" />
-                                        <TextBlock Text="every fan" Style="{StaticResource Note}" VerticalAlignment="Bottom" Margin="14,0,0,13" />
-                                    </StackPanel>
-                                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" FontSize="13"
-                                               Text="Flat out until you pick Manual or Auto. Max ends when the PC restarts." />
-                                </StackPanel>
+                                <TextBlock Text="Fan speed" Style="{StaticResource Heading}" Margin="0,0,0,12" />
+                                <UniformGrid x:Name="SpeedChoicesRow" Rows="1" Margin="0,0,-8,0" />
+                                <TextBlock x:Name="SpeedExplain" Style="{StaticResource Note}" Foreground="{DynamicResource Text}" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock x:Name="SpeedNow" Style="{StaticResource Note}" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
 
@@ -220,11 +161,6 @@
                                 <StackPanel>
                                     <TextBlock Text="Fans" Style="{StaticResource Heading}" Margin="0,0,0,6" />
                                     <StackPanel x:Name="OverviewGroups" />
-                                    <Border Height="1" Background="{DynamicResource Line}" Margin="0,6,0,10" />
-                                    <DockPanel Margin="6,0,6,0">
-                                        <CheckBox x:Name="MaxSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Max now" />
-                                        <TextBlock Text="Max now" Foreground="{DynamicResource Text}" FontSize="13.5" VerticalAlignment="Center" />
-                                    </DockPanel>
                                 </StackPanel>
                             </Border>
                             <Border Grid.Column="2" Style="{StaticResource PanelBorder}">
