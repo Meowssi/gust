@@ -25,7 +25,7 @@ internal sealed partial class DashboardWindow
             && !Ask("You already have a case set up in 3D, with your fans in it. The setup steps can change that; Gust asks again before anything is removed.\n\nOpen setup?"))
             return;
 #endif
-        var wizard = new WizardWindow(SendIfState, Resources, OnWizardClosed) { Owner = this };
+        var wizard = new WizardWindow(SendIfState, Ask, Resources, OnWizardClosed) { Owner = this };
         _wizard = wizard;
         if (_state is { } s) wizard.OnState(s);
         wizard.Show();
@@ -58,7 +58,7 @@ internal sealed partial class DashboardWindow
         window.OnState(state, canSend: true);
         SaveCaseViewSnapshots(directory, window, state);
 
-        var wizard = new WizardWindow(_ => true, window.Resources, () => { })
+        var wizard = new WizardWindow(_ => true, _ => true, window.Resources, () => { })
         {
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false,
         };
@@ -76,7 +76,7 @@ internal sealed partial class DashboardWindow
         foreach (var (theme, label) in new[] { (ThemeName.GlassLight, "glass-light"), (ThemeName.GlassDark, "glass-dark") })
         {
             window.SetTheme(theme, save: false);
-            var again = new WizardWindow(_ => true, window.Resources, () => { })
+            var again = new WizardWindow(_ => true, _ => true, window.Resources, () => { })
             {
                 ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false,
             };

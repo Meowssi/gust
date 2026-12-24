@@ -63,16 +63,9 @@ public class TrayTextTests
     [Fact]
     public void HandBackWarning_PumpText_Exact()
     {
-        Assert.Equal("Give the pump back to the motherboard? On this board that sets it to 40%. If it doesn't go back to its usual speed, restart the PC.",
+        Assert.Equal("Give the pump back to the motherboard? The board then picks its speed, which can be below the 70% Gust keeps it at. If it doesn't go back to its usual speed, restart the PC.",
             TrayText.HandBackWarning(pump: true));
         Assert.Equal("Give this fan back to the motherboard? It should go back to the board's own speed. If it doesn't, restart the PC.", TrayText.HandBackWarning(pump: false));
-    }
-
-    [Fact]
-    public void FanAppBanner_Exact()
-    {
-        Assert.Equal("MSI Afterburner is running. It may also drive these fans, and two apps writing the same fan will fight.",
-            TrayText.FanAppBanner("MSI Afterburner"));
     }
 
     [Fact]

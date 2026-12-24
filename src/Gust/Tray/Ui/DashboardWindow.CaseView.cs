@@ -16,8 +16,8 @@ internal sealed partial class DashboardWindow
     /// </summary>
     internal void OpenAiWindow(string pasted)
     {
-        if (_ai is { } open) { open.Activate(); return; }
-        var ai = new AiCaseWindow(new AiKeyStore(AiKeyStore.DefaultPath), SendIfState, Resources, _log, pasted) { Owner = this };
+        if (_ai is { } open) { open.UseList(pasted); open.Activate(); return; }
+        var ai = new AiCaseWindow(new AiKeyStore(AiKeyStore.DefaultPath), SendIfState, Ask, Resources, _log, pasted) { Owner = this };
         ai.Closed += (_, _) => _ai = null;
         _ai = ai;
         ai.Show();
@@ -54,6 +54,12 @@ internal sealed partial class DashboardWindow
     }
 
     partial void UpdateCaseView(State s) => _caseView?.Update(s);
+
+    partial void ClearCaseView() => _caseView?.OnDisconnected();
+
+    partial void FindCloseQuestion(ref string? question) => question = _ai?.CloseQuestion;
+
+    partial void LetAiWindowClose() => _ai?.CloseWithoutAsking();
 
 #if DEBUG
     /// <summary>
@@ -148,7 +154,7 @@ internal sealed partial class DashboardWindow
         (window.Width, window.Height) = (wide, high);
         window.ShowSection(Section.Overview);
 
-        var ai = new AiCaseWindow(new AiKeyStore(Path.Combine(directory, "no-such-key.bin")), _ => true, window.Resources, window._log,
+        var ai = new AiCaseWindow(new AiKeyStore(Path.Combine(directory, "no-such-key.bin")), _ => true, _ => true, window.Resources, window._log,
             "Case: Lian Li O11 Vision\nCPU Cooler: Thermaltake TH360 360 mm")
         {
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false,

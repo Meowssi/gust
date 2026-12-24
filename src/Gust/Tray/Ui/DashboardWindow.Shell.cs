@@ -42,7 +42,7 @@ internal sealed partial class DashboardWindow
 
     private readonly Dictionary<Section, RadioButton> _nav = [];
     private readonly Dictionary<string, OverviewRow> _overviewRows = new(StringComparer.Ordinal);
-    private readonly List<Border> _overviewSwatches = [];
+    private readonly List<Button> _overviewSwatches = [];
     private readonly List<double> _spark = [];
     private string _overviewLayout = "";
     private Section _section = Section.Overview;
@@ -85,9 +85,10 @@ internal sealed partial class DashboardWindow
         };
 
         // The Overview's lighting box always means "All fans"; one group or one fan is set on the Lighting page.
-        foreach (var color in SwatchColors)
+        foreach (var choice in ColourDot.Choices)
         {
-            var dot = Dot(color, 20, new Thickness(7, 0, 0, 6), () => SendAllLighting(l => l with { Color = new Rgb(color.R, color.G, color.B) }));
+            var color = choice.Color;
+            var dot = ColourDot.Make(choice, 20, new Thickness(7, 0, 0, 6), () => SendAllLighting(l => l with { Color = new Rgb(color.R, color.G, color.B) }));
             _overviewSwatches.Add(dot);
             OverviewSwatches.Children.Add(dot);
         }
@@ -156,6 +157,7 @@ internal sealed partial class DashboardWindow
         // The mode buttons sit with the panel they change.
         SpeedSegment.Visibility = Shown(section == Section.Overview);
         ViewCase.Visibility = Shown(CaseAvailable && section is Section.Overview or Section.Fans);
+        UpdateSpinning();
     }
 
     private static Visibility Shown(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;

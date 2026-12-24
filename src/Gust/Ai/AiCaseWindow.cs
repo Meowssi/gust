@@ -33,8 +33,10 @@ internal sealed class AiCaseWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly System.Diagnostics.Stopwatch _elapsed = new();
     private CancellationTokenSource? _running;
+    private bool _unused;   // an answer is shown and was not used
+    private bool _closeNow;
 
-    public AiCaseWindow(AiKeyStore keys, Func<Func<State, IReadOnlyList<object>>, bool> send, ResourceDictionary theme, FileLog log, string pasted)
+    public AiCaseWindow(AiKeyStore keys, Func<Func<State, IReadOnlyList<object>>, bool> send, Func<string, bool> ask, ResourceDictionary theme, FileLog log, string pasted)
     {
         _keys = keys;
         _send = send;
@@ -98,8 +100,31 @@ internal sealed class AiCaseWindow : Window
             ShowKeyStatus(why ?? "The key was deleted from this PC.");
         };
         _timer.Tick += (_, _) => _status.Text = $"Asking Claude… {_elapsed.Elapsed.TotalSeconds:0} s. This can take a few minutes.";
+        Closing += (_, e) =>
+        {
+            if (_closeNow || CloseQuestion is not { } question) return;
+            e.Cancel = true; // asked once this close is called off: a question inside it would block the whole tray from closing
+            Dispatcher.BeginInvoke(() => { if (ask(question)) { _closeNow = true; Close(); } });
+        };
         Closed += (_, _) => { _running?.Cancel(); _timer.Stop(); };
+        System.Windows.Automation.AutomationProperties.SetName(_key, "Claude API key");
+        System.Windows.Automation.AutomationProperties.SetName(_list, "Parts list");
         ShowKeyStatus(null);
+    }
+
+    /// <summary>What to ask before this window closes: it would stop a request, or throw an answer away, that the user pays for. Null: nothing to lose.</summary>
+    internal string? CloseQuestion =>
+        _running is not null ? "Gust is still waiting for Claude's answer. Closing now stops it, and the request may still be charged to your key.\n\nClose anyway?"
+        : _unused ? "You have not used the model Claude made. Closing throws it away, and making it again is charged again.\n\nClose anyway?"
+        : null;
+
+    /// <summary>The next close goes through without the question (it was answered already, or Gust is quitting).</summary>
+    internal void CloseWithoutAsking() => _closeNow = true;
+
+    /// <summary>The setup asked for this window again with a list: it goes in the box, unless that list is being read right now.</summary>
+    internal void UseList(string pasted)
+    {
+        if (_running is null && pasted.Trim().Length > 0) _list.Text = pasted;
     }
 
     private void ShowKeyStatus(string? first)
@@ -130,6 +155,7 @@ internal sealed class AiCaseWindow : Window
     {
         if (_running is not null) return;
         _result.Children.Clear();
+        _unused = false;
         var pasted = _list.Text;
         if (AiParts.Prepare(pasted, out _) is { } bad) { _status.Text = bad; return; } // before the key, and before any call
         if (TakeKey() is not { } key) return;
@@ -148,6 +174,7 @@ internal sealed class AiCaseWindow : Window
             var result = await Task.Run(() => AiCaseBuilder.BuildAsync(client, pasted, cancel.Token), cancel.Token);
             _timer.Stop();
             ShowResult(result);
+            _unused = result.Design is not null;
             if (result.Design is not null) _log.Info($"AI case: got a model with {result.Design.Mounts.Count} fan positions");
             else _log.Error($"AI case: no model ({result.LogText ?? "refused before sending"})");
         }
@@ -188,7 +215,7 @@ internal sealed class AiCaseWindow : Window
         var use = new Button { Content = "Use this model", Style = TryFindResource("Primary") as Style, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
         use.Click += (_, _) =>
         {
-            if (_send(s => TrayCommands.UseDesign(s, d))) Close();
+            if (_send(s => TrayCommands.UseDesign(s, d))) { _unused = false; Close(); }
             else _status.Text = "Not saved; your case is as it was. If you did not choose No, Gust could not reach its service or refused the model.";
         };
         _result.Children.Add(use);

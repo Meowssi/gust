@@ -46,12 +46,6 @@ internal sealed partial class DashboardWindow : Window
 {
     private static readonly TimeSpan GraphAppendEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RefusedShownFor = TimeSpan.FromSeconds(10);
-    internal static readonly Color[] SwatchColors =
-    [
-        Palette.Rgb(0x7F, 0xD8, 0xFF), Palette.Rgb(0x2F, 0x6B, 0xFF), Palette.Rgb(0x9B, 0x5C, 0xFF), Palette.Rgb(0xFF, 0x4F, 0xA3),
-        Palette.Rgb(0xFF, 0x5E, 0x57), Palette.Rgb(0xFF, 0xB5, 0x47), Palette.Rgb(0x5E, 0xE6, 0xA8), Palette.Rgb(0xFF, 0xFF, 0xFF),
-    ];
-
     private readonly Action<IReadOnlyList<object>> _send;
     private readonly Action _requestHistory;
     private readonly FileLog _log;
@@ -76,7 +70,7 @@ internal sealed partial class DashboardWindow : Window
     private string _curveGroup = GustSettings.CaseId;
     private string _curveChoicesKey = "";
     private readonly Dictionary<LightEffect, RadioButton> _effectChips = [];
-    private readonly List<Border> _swatches = [];
+    private readonly List<Button> _swatches = [];
     private LightTarget _lightTarget = LightTarget.All;
     private string _lightTargetsLayout = "";
     private readonly Dictionary<LightTarget, RadioButton> _lightTargetChips = [];
@@ -100,6 +94,7 @@ internal sealed partial class DashboardWindow : Window
     private bool _updating;
     private TimeSpan? _stateStreamStart; // when the first state after (re)connecting arrived: the board search time counts from here
     private bool _curveDirty;
+    private readonly string _curveHelp;
     private bool _spinning;
 
     public DashboardWindow(Action<IReadOnlyList<object>> send, Action requestHistory, FileLog log, IClock clock, Icon icon)
@@ -138,7 +133,8 @@ internal sealed partial class DashboardWindow : Window
 
         Curve.Edited += OnCurveEdited;
         CurveApply.Click += (_, _) => ApplyCurve();
-        CurveReset.Click += (_, _) => { _curveDirty = false; CurveMessage.Text = ""; Render(); };
+        _curveHelp = CurveMessage.Text;
+        CurveReset.Click += (_, _) => { _curveDirty = false; ShowCurveHelp(); Render(); };
         foreach (var input in Enum.GetValues<GroupInput>())
         {
             var chip = new RadioButton { Style = (Style)FindResource("Chip"), Content = GroupView.InputText(input), GroupName = "curveinput" };
@@ -156,7 +152,13 @@ internal sealed partial class DashboardWindow : Window
             _effectChips[effect] = chip;
             Effects.Children.Add(chip);
         }
-        foreach (var color in SwatchColors) Swatches.Children.Add(Swatch(color));
+        foreach (var choice in ColourDot.Choices)
+        {
+            var c = choice.Color;
+            var dot = ColourDot.Make(choice, 30, new Thickness(0, 0, 10, 0), () => SendLighting(l => l with { Color = new Rgb(c.R, c.G, c.B) }));
+            _swatches.Add(dot);
+            Swatches.Children.Add(dot);
+        }
         var custom = new Button { Style = (Style)FindResource("Preset"), Content = "Custom…", VerticalAlignment = VerticalAlignment.Center };
         custom.SetResourceReference(ForegroundProperty, "Text");
         custom.Click += (_, _) => PickCustomColour();
@@ -188,8 +190,10 @@ internal sealed partial class DashboardWindow : Window
         IsVisibleChanged += (_, _) => OnVisibleChanged();
         StateChanged += (_, _) =>
         {
-            if (WindowState == WindowState.Minimized) StopSpinning(); // the 3D view stops itself the same way
-            else if (IsVisible) StartSpinning();
+            UpdateSpinning(); // the 3D view stops itself the same way
+            if (!OnScreen) return;
+            Render(); // nothing was drawn while minimised
+            RenderChart();
         };
         Render();
     }
@@ -198,10 +202,12 @@ internal sealed partial class DashboardWindow : Window
 
     public void OnState(State state, bool canSend)
     {
+        var newlyConnected = canSend && !_canSend;
         _state = state;
         _stateStreamStart ??= _clock.Now;
         _connected = true;
         _canSend = canSend;
+        if (newlyConnected && IsVisible) _requestHistory(); // opened, or left open, while the service was away
         if (IsVisible)
         {
             AddSparkPoint(state);
@@ -211,12 +217,15 @@ internal sealed partial class DashboardWindow : Window
             {
                 _lastGraphAppend = _clock.Now;
                 _history.Append(sample);
-                if (_range != ChartRange.Live) RenderChart(); // the longer ranges move every 10 s, not every second
+                if (OnScreen && _range != ChartRange.Live) RenderChart(); // the longer ranges move every 10 s, not every second
             }
+            if (!OnScreen) return; // minimised: the samples above are kept, and restoring draws them
             if (_range == ChartRange.Live) RenderChart();
             Render();
         }
     }
+
+    private bool OnScreen => IsVisible && WindowState != WindowState.Minimized;
 
     public void OnDisconnected()
     {
@@ -252,7 +261,39 @@ internal sealed partial class DashboardWindow : Window
     /// (visuals, history, timers) stays in memory while nobody looks; the tray keeps running and makes a new
     /// window on the next open (spec §2 goals 8 and 9).
     /// </summary>
-    public void CloseForGood() => Close();
+    public void CloseForGood()
+    {
+        _closeNow = true;
+        Close();
+    }
+
+    private bool _closeNow, _askingToClose;
+
+    /// <summary>
+    /// Closing this window also closes the AI window over it. While that would stop a paid request or lose its answer, the user is
+    /// asked first. The question is put after this close has been called off, so that <see cref="CloseForGood"/> still works meanwhile.
+    /// </summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        string? question = null;
+        if (!_closeNow) FindCloseQuestion(ref question);
+        if (question is null) { LetAiWindowClose(); return; }
+        e.Cancel = true;
+        if (_askingToClose) return;
+        _askingToClose = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            var yes = Ask(question);
+            _askingToClose = false;
+            if (yes) CloseForGood();
+        });
+    }
+
+    // The AI window: filled in by DashboardWindow.CaseView.cs, which only the AI build compiles.
+    partial void FindCloseQuestion(ref string? question);
+    partial void LetAiWindowClose();
+    partial void ClearCaseView();
 
     private void OnVisibleChanged()
     {
@@ -260,9 +301,8 @@ internal sealed partial class DashboardWindow : Window
         {
             Render();
             if (_canSend) _requestHistory();
-            StartSpinning();
         }
-        else StopSpinning();
+        UpdateSpinning();
     }
 
     // ---- Rendering ----
@@ -297,6 +337,8 @@ internal sealed partial class DashboardWindow : Window
                 _fanAppLayout = "";
                 MenuFanAppsSection.Visibility = Visibility.Collapsed;
                 _menuAppLayout = "";
+                ClearFans();
+                ClearCaseView();
                 return;
             }
 
@@ -333,6 +375,21 @@ internal sealed partial class DashboardWindow : Window
         {
             _updating = false;
         }
+    }
+
+    /// <summary>Empties the Fans page: speeds from before the service went away would look live. The next state builds it again.</summary>
+    private void ClearFans()
+    {
+        GroupRows.Children.Clear();
+        BoardRows.Children.Clear();
+        GpuRows.Children.Clear();
+        _rows.Clear();
+        _groupSections.Clear();
+        _boardLines.Clear();
+        _gpuLines.Clear();
+        _layout = _boardLayout = _gpuLayout = "";
+        FanSummary.Text = "Waiting for the Gust service…";
+        foreach (var part in new UIElement[] { EmptyControllers, BoardEmpty, BoardDriven, BoardNote, GpuNote }) part.Visibility = Visibility.Collapsed;
     }
 
     private void RenderStatus()
@@ -373,6 +430,7 @@ internal sealed partial class DashboardWindow : Window
         {
             _curveGroup = GustSettings.CaseId; // the selected group is gone, or has no fans any more
             _curveDirty = false;
+            ShowCurveHelp();
         }
         var key = string.Join("|", choices.Select(g => g.Id + "=" + g.Name));
         if (key != _curveChoicesKey)
@@ -405,8 +463,15 @@ internal sealed partial class DashboardWindow : Window
         if (id == _curveGroup) return;
         _curveGroup = id;
         _curveDirty = false; // unapplied edits belong to the group they were made on
-        CurveMessage.Text = "";
+        ShowCurveHelp();
         Render();
+    }
+
+    /// <summary>The line under the curve says how to edit it, until there is something else to say.</summary>
+    private void ShowCurveHelp()
+    {
+        CurveMessage.Text = _curveHelp;
+        CurveMessage.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
     }
 
     private void RenderGroups(State s)
@@ -581,9 +646,15 @@ internal sealed partial class DashboardWindow : Window
 
     // ---- Spinning ----
 
-    private void StartSpinning()
+    /// <summary>The rotors turn only while the Fans page is on screen: any other time it would be work nobody sees, on every frame.</summary>
+    private void UpdateSpinning()
     {
-        if (_spinning || !SystemParameters.ClientAreaAnimation) return; // respects Windows' "show animations" setting
+        if (!OnScreen || _section != Section.Fans || !SystemParameters.ClientAreaAnimation) // respects Windows' "show animations" setting
+        {
+            StopSpinning();
+            return;
+        }
+        if (_spinning) return;
         _spinning = true;
         _frame.Restart();
         CompositionTarget.Rendering += OnFrame;
@@ -685,33 +756,6 @@ internal sealed partial class DashboardWindow : Window
         var floor = _state?.Groups.FirstOrDefault(g => g.Id == _curveGroup)?.FloorPercent ?? Curve.FloorPercent;
         var bad = Gust.Core.Settings.SettingsValidator.ValidateCurve(points, floor);
         return bad is null ? null : char.ToUpperInvariant(bad[0]) + bad[1..] + ".";
-    }
-
-    private Border Swatch(Color color)
-    {
-        var dot = Dot(color, 30, new Thickness(0, 0, 10, 0), () => SendLighting(l => l with { Color = new Rgb(color.R, color.G, color.B) }));
-        _swatches.Add(dot);
-        return dot;
-    }
-
-    /// <summary>A round colour button; a thin edge keeps white visible on a light page.</summary>
-    private static Border Dot(Color color, double size, Thickness margin, Action pick)
-    {
-        var dot = new Border
-        {
-            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Margin = margin,
-            Background = Palette.Brush(color), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
-            Cursor = System.Windows.Input.Cursors.Hand, Tag = color, ToolTip = $"#{color.R:X2}{color.G:X2}{color.B:X2}",
-        };
-        // A click is a press and a release on the same swatch.
-        dot.MouseLeftButtonDown += (_, e) => { dot.CaptureMouse(); e.Handled = true; };
-        dot.MouseLeftButtonUp += (_, e) =>
-        {
-            var inside = dot.IsMouseCaptured && new Rect(dot.RenderSize).Contains(e.GetPosition(dot));
-            dot.ReleaseMouseCapture();
-            if (inside) pick();
-        };
-        return dot;
     }
 
     private void PickCustomColour()
@@ -836,10 +880,6 @@ internal sealed partial class DashboardWindow : Window
         foreach (var r in rows) lines[r.FanKey].Show(r);
     }
 
-    /// <summary>The row for a motherboard or graphics card fan key, from the state's matching section.</summary>
-    private static BoardFanRow? ChipRow(State s, string fanKey) =>
-        FanKey.TryParse(fanKey, out var key) ? StateView.ChipFans(s, key.Source).FirstOrDefault(r => r.FanKey == fanKey) : null;
-
     /// <summary>
     /// The switch was flipped. Handing over sends at once; handing back asks first (the pump drops to the board's own speed), and a
     /// No puts the switch back.
@@ -847,24 +887,16 @@ internal sealed partial class DashboardWindow : Window
     private void OnBoardSwitch(CheckBox box, string fanKey)
     {
         var on = box.IsChecked == true;
-        if (!on && _state is { } s && ChipRow(s, fanKey) is { Controlled: true, Releasing: false } row)
+        if (!on && _state is { } s && TrayText.HandBackQuestion(StateView.ChipFan(s, fanKey)) is { } question && !Ask(question))
         {
-            var card = fanKey.StartsWith(FanSourceIds.GraphicsCard + "|", StringComparison.Ordinal);
-            var warning = card ? TrayText.CardHandBackWarning : TrayText.HandBackWarning(row.InPumpGroup);
-            var answer = MessageBox.Show(this, warning, "Gust", MessageBoxButton.YesNo,
-                MessageBoxImage.Warning, MessageBoxResult.No);
-            if (answer != MessageBoxResult.Yes)
-            {
-                ShowSwitch(box, true, fanKey);
-                return;
-            }
+            ShowSwitch(box, true, fanKey);
+            return;
         }
-        var releasing = _state is { } now && ChipRow(now, fanKey) is { Releasing: true };
+        var releasing = _state is { } now && StateView.ChipFan(now, fanKey) is { Releasing: true };
         var shown = SendIfState(st => TrayCommands.HandOver(st, fanKey, on)) ? on : !on;
         ShowSwitch(box, shown, fanKey, releasing && !shown);
     }
 
-    /// <param name="releasing">Handed back, not yet given to the board: shown off, with its own text; turning it on cancels the release.</param>
     private bool _revertingPicker;
 
     /// <summary>
@@ -874,21 +906,18 @@ internal sealed partial class DashboardWindow : Window
     private void OnBoardGroupPicked(ComboBox picker, string fanKey, string groupId)
     {
         if (_updating || _revertingPicker || _state is not { } s) return; // a render or our own revert: nothing to send
-        if (StateView.PumpLeavesPumpGroup(s, fanKey, groupId))
+        if (StateView.PumpLeavesPumpGroup(s, fanKey, groupId) && !Ask(TrayText.PumpMoveWarning))
         {
-            var answer = MessageBox.Show(this, TrayText.PumpMoveWarning, "Gust", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (answer != MessageBoxResult.Yes)
-            {
-                var current = ChipRow(s, fanKey)?.GroupId;
-                _revertingPicker = true;
-                try { picker.SelectedItem = picker.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == current); }
-                finally { _revertingPicker = false; }
-                return;
-            }
+            var current = StateView.ChipFan(s, fanKey)?.GroupId;
+            _revertingPicker = true;
+            try { picker.SelectedItem = picker.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == current); }
+            finally { _revertingPicker = false; }
+            return;
         }
         SendIfState(st => TrayCommands.MoveFan(st, fanKey, groupId));
     }
 
+    /// <param name="releasing">Handed back, not yet given to the board: shown off, with its own text; turning it on cancels the release.</param>
     private static void ShowSwitch(CheckBox box, bool on, string fanKey, bool releasing = false)
     {
         box.IsChecked = on;

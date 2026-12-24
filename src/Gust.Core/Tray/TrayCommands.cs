@@ -294,12 +294,30 @@ public static class TrayCommands
         return [.. StateView.BoardFans(current).Where(r => r.NoFan && r.Controlled && !r.Releasing && !r.Gone).Select(r => (object)new SetHandedOver(V, r.FanKey, false))];
     }
 
+    /// <summary>
+    /// The setup's Pumps step is confirmed: every ticked header goes in the Pump group (70% floor), the ones Gust ticked by itself
+    /// too, or they would later run as case fans. Nothing for a header already there; nothing is handed over.
+    /// </summary>
+    public static IReadOnlyList<object> ConfirmPumps(State current, IReadOnlyCollection<string> pumpKeys) =>
+        [.. pumpKeys.SelectMany(key => MoveFan(current, key, GustSettings.PumpId))];
+
+    /// <summary>One header ticked or unticked as a pump. Unticking moves it to Case fans only when it is in a pump group now.</summary>
+    public static IReadOnlyList<object> SetPump(State current, string fanKey, bool pump)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (pump) return MoveFan(current, fanKey, GustSettings.PumpId);
+        var inPump = current.Groups.Any(g => g.Kind == GroupKind.Pump && g.FanKeys.Contains(fanKey, StringComparer.Ordinal));
+        return inPump ? MoveFan(current, fanKey, GustSettings.CaseId) : [];
+    }
+
+    /// <summary>
+    /// The setup's "Control them all": the ticked pumps go in the Pump group, then every header and graphics card fan that has a fan on
+    /// it is handed over, except one named like a pump that was not ticked.
+    /// </summary>
     public static IReadOnlyList<object> HandOverAll(State current, IReadOnlyCollection<string> pumpKeys)
     {
         ArgumentNullException.ThrowIfNull(current);
-        var commands = new List<object>();
-        foreach (var key in pumpKeys)
-            commands.AddRange(MoveFan(current, key, GustSettings.PumpId));
+        var commands = new List<object>(ConfirmPumps(current, pumpKeys));
         foreach (var source in new[] { FanSourceIds.Motherboard, FanSourceIds.GraphicsCard })
             foreach (var row in StateView.ChipFans(current, source))
             {

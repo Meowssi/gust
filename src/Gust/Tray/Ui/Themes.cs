@@ -42,7 +42,7 @@ internal static class Themes
             Edge: Hex("#17000000"), EdgeEnd: Hex("#17000000"), Menu: Hex("#FFFFFF"), Stage: Hex("#FFFFFF"),
             Raised: Hex("#E9E9EC"), Control: Hex("#FFFFFF"), SegmentBack: Hex("#11000000"), Segment: Hex("#FFFFFF"),
             Line: Hex("#17000000"), Track: Hex("#1A000000"), Text: Hex("#1D1D1F"), Muted: Hex("#646469"), Accent: Hex("#007AFF"),
-            Warm: Hex("#C76A00"), Hot: Hex("#D70015"), Good: Hex("#28A745"), NavOn: Hex("#0A66D8"), NavOnText: Hex("#FFFFFF"), Blobs: []),
+            Warm: Hex("#A35200"), Hot: Hex("#D70015"), Good: Hex("#28A745"), NavOn: Hex("#0A66D8"), NavOnText: Hex("#FFFFFF"), Blobs: []),
 
         ThemeName.GlassDark => new(
             Page: Hex("#0B0B1C"), Side: Hex("#9E28283A"), Bar: Hex("#00000000"), Card: Hex("#B028283A"), CardEnd: Hex("#90161622"),
@@ -57,7 +57,7 @@ internal static class Themes
             Edge: Hex("#F2FFFFFF"), EdgeEnd: Hex("#8CFFFFFF"), Menu: Hex("#F4F5FF"), Stage: Hex("#EEF0FF"),
             Raised: Hex("#C0FFFFFF"), Control: Hex("#8CFFFFFF"), SegmentBack: Hex("#8CFFFFFF"), Segment: Hex("#FFFFFF"),
             Line: Hex("#17000000"), Track: Hex("#1F000000"), Text: Hex("#14141A"), Muted: Hex("#3F3F52"), Accent: Hex("#0070EB"),
-            Warm: Hex("#C76A00"), Hot: Hex("#C4000F"), Good: Hex("#229A3E"), NavOn: Hex("#FFFFFF"), NavOnText: Hex("#14141A"),
+            Warm: Hex("#9A4F00"), Hot: Hex("#C4000F"), Good: Hex("#229A3E"), NavOn: Hex("#FFFFFF"), NavOnText: Hex("#14141A"),
             Blobs: [new(Hex("#8E7BFF"), 0.12, 0.18, 0.42), new(Hex("#53C7FF"), 0.84, 0.10, 0.40), new(Hex("#FF8FB8"), 0.72, 0.82, 0.42), new(Hex("#FFD27A"), 0.20, 0.92, 0.40)]),
 
         _ => throw new ArgumentOutOfRangeException(nameof(t)),
@@ -120,6 +120,7 @@ internal static class Themes
         Set("Text", c.Text);
         Set("Muted", c.Muted);
         Set("Ice", c.Accent);
+        Set("AccentFill", Hex("#0A66D8")); // behind white words, where the brighter accent is too pale to read
         Set("OnAccent", System.Windows.Media.Colors.White);
         Set("Warm", c.Warm);
         Set("Hot", c.Hot);

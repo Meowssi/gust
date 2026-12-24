@@ -95,6 +95,10 @@ public static class StateView
         return rows;
     }
 
+    /// <summary>The row of one motherboard or graphics card fan; null when it is not listed.</summary>
+    public static BoardFanRow? ChipFan(State s, string fanKey) =>
+        FanKey.TryParse(fanKey, out var key) ? ChipFans(s, key.Source).FirstOrDefault(r => r.FanKey == fanKey) : null;
+
     /// <summary>
     /// The rows a fan-chip section shows, and how many it hides. A motherboard header with nothing on it that Gust neither controls nor
     /// is giving back is hidden unless <paramref name="showEmpty"/>: it is almost always an empty header. A controlled one stays (it

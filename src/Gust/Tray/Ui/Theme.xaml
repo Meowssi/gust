@@ -19,6 +19,7 @@
     <SolidColorBrush x:Key="Text" Color="#F5F5F7" />
     <SolidColorBrush x:Key="Muted" Color="#B4B4BB" />
     <SolidColorBrush x:Key="Ice" Color="#0A84FF" />
+    <SolidColorBrush x:Key="AccentFill" Color="#0A66D8" />
     <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
     <SolidColorBrush x:Key="Warm" Color="#FF9F0A" />
     <SolidColorBrush x:Key="Hot" Color="#FF453A" />
@@ -146,7 +147,7 @@
 
     <!-- Filled action button (Apply). -->
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Ghost}">
-        <Setter Property="Background" Value="{DynamicResource Ice}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFill}" />
         <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Template">
@@ -307,7 +308,7 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Ice}" />
-                            <Setter TargetName="b" Property="Background" Value="{DynamicResource Ice}" />
+                            <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentFill}" />
                             <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -448,8 +449,32 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- Shown only while the keyboard is used. -->
+    <Style x:Key="FocusRing">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Rectangle Margin="-3" RadiusX="7" RadiusY="7" StrokeThickness="1.5" Stroke="{DynamicResource Ice}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A round colour button. -->
+    <Style x:Key="Dot" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Ellipse Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="Slider">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="IsMoveToPointEnabled" Value="True" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">

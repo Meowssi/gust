@@ -24,7 +24,7 @@ internal sealed partial class WizardWindow
     }
 
     /// <summary>The dashboard owns the AI window (and its log); the wizard is always opened over it.</summary>
-    private void BuildWithAi() => (Owner as DashboardWindow)?.OpenAiWindow(_pasted);
+    private void BuildWithAi() => (Owner as DashboardWindow)?.OpenAiWindow(_draft);
 
     partial void DropCaseView() => _caseView = null;
 
