@@ -21,45 +21,39 @@ public sealed class FanAppGuard
         _log = log;
     }
 
-    public void Check(GustEngine engine)
+    /// <param name="processes">Every running process; the caller disposes them.</param>
+    public void Check(GustEngine engine, IReadOnlyList<Process> processes)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        var processes = Process.GetProcesses();
-        try
+        ArgumentNullException.ThrowIfNull(processes);
+        var names = new List<string>(processes.Count);
+        foreach (var p in processes)
         {
-            var names = new List<string>(processes.Length);
-            foreach (var p in processes)
-            {
-                try { names.Add(p.ProcessName); }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone */ }
-            }
-            var running = FanAppRules.Running(names);
-            engine.SetRunningFanApps(running);
-
-            var always = new HashSet<string>(engine.AutoCloseFanApps, StringComparer.Ordinal);
-            var once = new HashSet<string>(engine.TakeFanAppCloses(), StringComparer.Ordinal);
-            foreach (var app in KnownFanApps.All)
-            {
-                if (!always.Contains(app.Id))
-                {
-                    // No longer set to always close: its next close (a one-time one, or after it is set again) is logged afresh.
-                    _log.ClearOnce(ClosedKey(app.Id));
-                    _failing.Remove(app.Id);
-                }
-                if ((always.Contains(app.Id) || once.Contains(app.Id)) && running.Any(r => r.Id == app.Id))
-                    Close(app, processes, always.Contains(app.Id));
-            }
+            try { names.Add(p.ProcessName); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone */ }
         }
-        finally
+        var running = FanAppRules.Running(names);
+        engine.SetRunningFanApps(running);
+
+        var always = new HashSet<string>(engine.AutoCloseFanApps, StringComparer.Ordinal);
+        var once = new HashSet<string>(engine.TakeFanAppCloses(), StringComparer.Ordinal);
+        foreach (var app in KnownFanApps.All)
         {
-            foreach (var p in processes) p.Dispose();
+            if (!always.Contains(app.Id))
+            {
+                // No longer set to always close: its next close (a one-time one, or after it is set again) is logged afresh.
+                _log.ClearOnce(ClosedKey(app.Id));
+                _failing.Remove(app.Id);
+            }
+            if ((always.Contains(app.Id) || once.Contains(app.Id)) && running.Any(r => r.Id == app.Id))
+                Close(app, processes, always.Contains(app.Id));
         }
     }
 
     private static string ClosedKey(string id) => "fanapp-closed:" + id;
 
     /// <param name="always">Set to always close: it is tried again every 2 s, and an app that keeps relaunching is logged once.</param>
-    private void Close(KnownFanApp app, Process[] processes, bool always)
+    private void Close(KnownFanApp app, IReadOnlyList<Process> processes, bool always)
     {
         var killed = false;
         string? failure = null;

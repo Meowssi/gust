@@ -156,17 +156,15 @@ public sealed class HidTransport : IHidTransport
 
         public void Fill(ReadOnlySpan<byte> report)
         {
-            var bytes = new byte[_length];
-            report.CopyTo(bytes);
-            Marshal.Copy(bytes, 0, Buffer, _length);
+            var target = Span;
+            report.CopyTo(target);
+            target[report.Length..].Clear();
         }
 
-        public void CopyTo(Span<byte> destination)
-        {
-            var bytes = new byte[destination.Length];
-            Marshal.Copy(Buffer, bytes, 0, bytes.Length);
-            bytes.CopyTo(destination);
-        }
+        public void CopyTo(Span<byte> destination) => Span[..destination.Length].CopyTo(destination);
+
+        /// <summary>The unmanaged buffer, used in place: hundreds of reports go through it each second.</summary>
+        private unsafe Span<byte> Span => new((void*)Buffer, _length);
 
         public void Free()
         {

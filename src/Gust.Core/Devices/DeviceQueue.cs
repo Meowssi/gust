@@ -8,8 +8,8 @@ public enum RequestPriority { Urgent = 0, Fan = 1, Lighting = 2 }
 
 /// <summary>
 /// The one path to a controller. A single worker thread takes the highest-priority waiting request
-/// (Urgent, then Fan, then Lighting; first in, first out within a priority), flushes the input buffer,
-/// writes, and when a reply is expected reads until a reply that <see cref="TtProtocol.Matches"/> the
+/// (Urgent, then Fan, then Lighting; first in, first out within a priority), flushes the input buffer
+/// (not for lighting), writes, and when a reply is expected reads until a reply that <see cref="TtProtocol.Matches"/> the
 /// request arrives or <see cref="ReplyTimeoutMs"/> passes. Replies that do not match (a late reply for
 /// another port, a foreign ack) are discarded, never handed to the wrong request.
 /// <para>
@@ -364,7 +364,7 @@ public sealed class DeviceQueue : IDisposable
         if (RefusedBySeal(work, last)) return;
 
         long writeStarted = Stopwatch.GetTimestamp();
-        bool wrote = transport is not null && TryWrite(transport, report);
+        bool wrote = transport is not null && TryWrite(transport, report, flush: work.Priority != RequestPriority.Lighting);
         string NotWritten() => transport is null
             ? "not sent: the controller could not be opened"
             : $"the write failed after {Stopwatch.GetElapsedTime(writeStarted).TotalMilliseconds:0} ms";
@@ -483,11 +483,15 @@ public sealed class DeviceQueue : IDisposable
         catch (Exception) { /* the handle is being abandoned anyway */ }
     }
 
-    private static bool TryWrite(IHidTransport transport, byte[] report)
+    /// <summary>
+    /// Drops late replies before the write, except for lighting: a frame expects no reply, and the next request that does
+    /// flushes for itself (hundreds of frame reports go out each second, so the extra driver call is worth skipping).
+    /// </summary>
+    private static bool TryWrite(IHidTransport transport, byte[] report, bool flush)
     {
         try
         {
-            transport.Flush(); // drop any late reply still in the input buffer
+            if (flush) transport.Flush(); // drop any late reply still in the input buffer
             return transport.Write(report);
         }
         catch (Exception)

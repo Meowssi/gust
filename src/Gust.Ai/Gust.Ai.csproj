@@ -11,7 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Anthropic" Version="13.17.0" />
+    <!-- Not passed on for running: Gust-AI.exe carries its libraries compressed (PackThirdParty in Gust.csproj). -->
+    <PackageReference Include="Anthropic" Version="13.17.0" PrivateAssets="runtime;contentfiles;build;analyzers" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
   </ItemGroup>
 

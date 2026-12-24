@@ -12,7 +12,7 @@ Gust's own code is under the MIT license (see `LICENSE`). A published `Gust.exe`
 | Mono.Posix.NETStandard | 1.0.0 | MIT, Microsoft | https://github.com/mono/mono |
 | System.Management, System.ServiceProcess.ServiceController, System.IO.Ports | 10.0 | MIT, Microsoft | https://github.com/dotnet/runtime |
 | System.IO.FileSystem.AccessControl | 5.0.0 | MIT, Microsoft | https://github.com/dotnet/runtime |
-| Inter (the window font; four weights) | 4.1 | SIL Open Font License 1.1, text below | https://github.com/rsms/inter |
+| Inter (the window font; three weights) | 4.1 | SIL Open Font License 1.1, text below | https://github.com/rsms/inter |
 
 A published `Gust-AI.exe` (the AI version) contains these as well:
 

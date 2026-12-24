@@ -223,7 +223,7 @@ internal sealed class CaseStage : Border, IDisposable
             return;
         }
         var path = new Uri(uri).AbsolutePath.TrimStart('/');
-        if (!Files.TryGetValue(path, out var name) || Own.GetManifestResourceStream(name) is not { } content)
+        if (OpenFile(path) is not { } content)
         {
             e.Response = core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
             return;
@@ -240,6 +240,12 @@ internal sealed class CaseStage : Border, IDisposable
         e.Response = core.Environment.CreateWebResourceResponse(content, 200, "OK",
             $"Content-Type: {type}\r\nContent-Security-Policy: {Policy.Value}\r\nX-Content-Type-Options: nosniff");
     }
+
+    /// <summary>A file of the page: Gust's own are plain resources, three.js is in the packed zip.</summary>
+    private static Stream? OpenFile(string path) =>
+        Files.TryGetValue(path, out var name) ? Own.GetManifestResourceStream(name)
+        : path.StartsWith("vendor/", StringComparison.Ordinal) ? Gust.Ai.PackedFiles.Open("web/" + path)
+        : null;
 
     /// <summary>Only this exe's files may run or be read. The one inline block, the list of module names, is allowed by its hash.</summary>
     private static string BuildPolicy()

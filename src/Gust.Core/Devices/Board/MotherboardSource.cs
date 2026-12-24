@@ -16,7 +16,7 @@ public sealed class GraphicsCardSource(Func<IReadOnlyList<IBoardChip>> chips, ob
 
 /// <summary>
 /// A fan source made of fan chips (<see cref="IBoardChip"/>): the motherboard's fan chips, or the graphics cards. Each chip is one device
-/// and each of its fans one fan. Listing takes <paramref name="gate"/> (the chips' own lock) for at most <see cref="GateWait"/>.
+/// and each of its fans one fan. A chip is read when first listed, and again only while it has shown no fans. Listing takes <paramref name="gate"/> (the chips' own lock) for at most <see cref="GateWait"/>.
 /// </summary>
 public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFamily family, Func<IReadOnlyList<IBoardChip>> chips,
     object gate, IClock clock, bool pumpByName) : IFanSource
@@ -55,6 +55,13 @@ public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFam
             foreach (var chip in _chips())
             {
                 attempted++;
+                if (previous.TryGetValue(chip.Id, out var known) && known.Headers.Count > 0)
+                {
+                    // Already listed: its fans do not change, and its BoardController reads it every 2 s. A chip read is slow
+                    // (hundreds of port reads, or a card driver call), so it is not repeated just to list the chip again.
+                    found[chip.Id] = known with { Chip = chip };
+                    continue;
+                }
                 try
                 {
                     var headers = chip.Refresh();
@@ -63,9 +70,8 @@ public abstract class ChipFanSource(string id, FanSourceKind kind, ControllerFam
                 catch (Exception ex)
                 {
                     first ??= ex;
-                    // A known chip keeps its old headers and stays listed, so one bad read is not "gone".
-                    if (previous.TryGetValue(chip.Id, out var old))
-                        found[chip.Id] = new Entry(chip, old.Headers);
+                    // A chip listed before with no fans stays known, so one bad read never fails the whole listing.
+                    if (known is not null) found[chip.Id] = known with { Chip = chip };
                 }
             }
         }

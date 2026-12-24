@@ -283,10 +283,18 @@ public sealed class GustService : ServiceBase
         var fanApps = new FanAppGuard(_log!);
         RunEvery(() => GuardEvery, runNow: true, () =>
         {
-            guard.KillRunning(); // an unexpected failure reaches the thread handler (final fail-safe, exit, restart), as in v1
-            // A fan-app failure never stops the service.
-            try { fanApps.Check(_engine!); }
-            catch (Exception ex) { _log!.Once("guard:fanapps", $"Fan app check failed: {ex.Message}; retrying every 2 s"); }
+            var processes = Process.GetProcesses(); // listed once for both checks: on a busy PC it is the guard's whole cost
+            try
+            {
+                guard.KillRunning(processes); // an unexpected failure reaches the thread handler (final fail-safe, exit, restart), as in v1
+                // A fan-app failure never stops the service.
+                try { fanApps.Check(_engine!, processes); }
+                catch (Exception ex) { _log!.Once("guard:fanapps", $"Fan app check failed: {ex.Message}; retrying every 2 s"); }
+            }
+            finally
+            {
+                foreach (var p in processes) p.Dispose();
+            }
         });
     }
 

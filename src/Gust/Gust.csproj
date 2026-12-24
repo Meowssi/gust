@@ -8,6 +8,7 @@
     <SelfContained>false</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>Gust</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!--
       The elevated copy must not be steerable by per-user settings (update design): the .NET runtime comes only from the
@@ -48,9 +49,41 @@
 
   <!-- The 3D view's page, three.js and part models: all inside Gust-AI.exe, nothing fetched. -->
   <ItemGroup Condition="'$(GustAi)' == 'true'">
-    <EmbeddedResource Include="Ai\Web\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Ai\Web\**\*" Exclude="Ai\Web\vendor\**" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="WebView2Loader.dll" />
   </ItemGroup>
+
+  <!--
+    A framework-dependent single-file exe cannot be compressed by the SDK, so the large third-party files (the Claude SDK, 13 MB, and
+    three.js) go in as one zip, read by Ai\PackedFiles.cs. Gust.Ai's reference to the SDK has PrivateAssets="runtime", so it reaches this
+    project for compiling only and is not also stored at full size.
+  -->
+  <Target Name="PackThirdParty" Condition="'$(GustAi)' == 'true' and '$(MSBuildProjectName)' == 'Gust'" AfterTargets="ResolveReferences">
+    <PropertyGroup>
+      <PackFolder>$(IntermediateOutputPath)packed\</PackFolder>
+      <PackZip>$(IntermediateOutputPath)packed.zip</PackZip>
+    </PropertyGroup>
+    <ItemGroup>
+      <PackLibrary Include="@(ReferencePath)" Condition="'%(Filename)' == 'Anthropic' or '%(Filename)' == 'Microsoft.Extensions.AI.Abstractions'" />
+      <PackWeb Include="Ai\Web\vendor\**\*" />
+      <PackLibrary Update="@(PackLibrary)" To="$(PackFolder)lib\%(Filename)%(Extension)" />
+      <PackWeb Update="@(PackWeb)" To="$(PackFolder)web\vendor\%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+    <Error Condition="@(PackLibrary->Count()) != 2" Text="The Claude SDK's libraries were not found, so Gust-AI.exe would not have them." />
+    <RemoveDir Directories="$(PackFolder)" />
+    <Copy SourceFiles="@(PackLibrary);@(PackWeb)" DestinationFiles="@(PackLibrary->'%(To)');@(PackWeb->'%(To)')" />
+    <ZipDirectory SourceDirectory="$(PackFolder)" DestinationFile="$(PackZip)" Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(PackZip)" LogicalName="packed.zip" Type="Non-Resx" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The sensor library brings two Mono helper files for other systems. Nothing on Windows loads them, and the install is one file. -->
+  <Target Name="DropMonoHelpers" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'MonoPosixHelper' or '%(Filename)' == 'libMonoPosixHelper'" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup Condition="'$(GustAi)' != 'true'">
     <Compile Remove="Ai\**\*.cs;Tray\Ui\CaseView*.cs;Tray\Ui\DashboardWindow.CaseView.cs;Tray\Ui\WizardWindow.CaseView.cs" />
